@@ -4,7 +4,7 @@ Updated: 2026-11-22 (Europe/Moscow). Delivery: [issue #59](https://github.com/De
 
 ## Current source and installed behavior
 
-The installed development package uses source commit fec56a6. Persistent cache hits now update the entry and the global hit counter in one SQLite transaction. A preliminary lookup lets misses return without a writer lock. Hits are rechecked inside the transaction. The local Release build passed with zero warnings or errors and **1725/1725 tests**. The previous production change was 0300108. The next owner check is a short unchanged-menu interval followed by a real menu transition. Gameplay stability and release acceptance remain open.
+The installed development package uses source 220c407. Its Release build passed with zero warnings or errors and 1726/1726 local tests. Persistent cache hits update the entry and the global counter in one transaction after a preliminary lookup. Opted-in keyboard diagnostics can use a manually selected window or the foreground game window at hotkey start. The owner verified automatic binding and key events in a stopped-session report.
 
 The owner rejected the practical result of the ADR-046 750ms contradiction-hold experiment: no perceived stability improvement, and lingering translations interfered with changed scenes. On 2026-11-21 the installed development package was rolled back using the local file menu-contradiction-hold.disabled beside the executable. It takes effect at the next live start. Earlier fixes remain installed; cache, profiles and diagnostic history were not cleared.
 
@@ -44,7 +44,11 @@ These are finite offline experiments unless identified as an owner game run. Pri
 | Local key-box/glyph polarity transforms | 528 paired cases examined. Some glyphs improved, but previously correct synthetic captions regressed and real prefixes remained unstable; outlined/clipped icons were not covered. Rejected. |
 | Assume observed detector jitter is nondeterminism | Repeated exact-source replay of 8 selected triggers returned identical raw detections. Strict/nested guards rejected those geometry changes. No basis for global tolerance relaxation. |
 
-## Latest owner run and rollback decision
+## November 22 owner checks
+
+The owner reported a slight improvement on the cache build. On the unchanged first tab, 54 published results were removed before navigation. In 51 cases the area returned before the first transition, with a median snapshot gap of 1.77 seconds. No published result expired due to source age during this run. The earlier run had a larger cache burst. These observations do not establish how many removals the cache change prevented. A recurring failure involved an unchanged caption beside an icon. The later keyboard check verified hotkey binding separately.
+
+## November 20 owner run and November 21 rollback
 
 The final stopped report covers 154.356s on 2026-11-20 at 23:56–23:59 Moscow time; feedback and rollback were recorded on November 21. It used source 0300108's verified precommit binaries, hold enabled and protected capture. There were 53434 lifecycle events, with no dropped lifecycle or presentation events. Engine-input recording is separately bounded and is not assumed complete.
 
@@ -54,8 +58,8 @@ Across the run there were 198 removals of published results: 33 source expiry, 2
 
 ## Next work and acceptance
 
-1. Use existing exact OCR inputs and source identities to classify removals into real scene/text changes, wrong OCR on unchanged text, candidate geometry/loss, and source-expiry queue gaps. Do not substitute a nearby screenshot for a missing exact input.
-2. Investigate the 33 source expiries and remaining ordinary-label/control-icon recognition errors with chronological per-track evidence. Preserve letters, numbers and punctuation in negative controls; avoid fixture text lists or absolute screen coordinates.
+1. Replay the November 22 stationary caption beside an icon on exact source inputs. Compare successful and conflicting OCR groups before proposing a fix. Separate menu transitions from stationary intervals.
+2. Keep the source-expiry and geometry findings as regression controls. Check genuine character changes, including digits and punctuation, before changing recognition or association behavior.
 3. Require a demonstrated cause and regression-safe offline result before another production experiment. Keep changes reversible. Existing evidence is sufficient to start; no new owner run is needed just to re-triage it.
 4. After a concrete fix, validate unchanged menus, actual label changes, page transitions, capture loss, stop/restart and mixed-zone independence with protected capture. Do not ask the owner to watch every overlay or use recording-mode blanking as baseline flicker evidence.
 5. Retain deferred native-memory attribution and cold-import investigation below. Revisit memory earlier for actual pressure/failures. Transferable packaging, signing and release acceptance remain #30; provider capture-loss acceptance remains #34 and official credential evidence #57.

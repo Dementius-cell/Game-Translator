@@ -109,6 +109,9 @@ try {
         if ($normalized -match '(^|/)bin/' -or $normalized -match '(^|/)obj/' -or $resolvedNormalized -match '(^|/)bin/' -or $resolvedNormalized -match '(^|/)obj/' -or $normalized -eq 'GameTranslator.UI.exe') {
             return 'build-output'
         }
+        if ($resolvedNormalized.TrimEnd('/') -eq 'artifacts/releases') {
+            return 'local-package-directory'
+        }
         if ($normalized -match '^artifacts/manual-' -or $resolvedNormalized -match '^artifacts/manual-') {
             return 'manual-smoke-local'
         }

@@ -1,10 +1,10 @@
 # Menu r15 source status
 
-Updated: 2026-11-21 (Europe/Moscow). Delivery: [issue #59](https://github.com/Dementius-cell/Game-Translator/issues/59); release gates: [#30](https://github.com/Dementius-cell/Game-Translator/issues/30). **Overlay stability is unresolved.** This is a development status, not release acceptance.
+Updated: 2026-11-22 (Europe/Moscow). Delivery: [issue #59](https://github.com/Dementius-cell/Game-Translator/issues/59); release gates: [#30](https://github.com/Dementius-cell/Game-Translator/issues/30). **Overlay stability is unresolved.** This is a development status, not release acceptance.
 
 ## Current source and installed behavior
 
-Latest production change: [0300108](https://github.com/Dementius-cell/Game-Translator/commit/0300108), following native reuse [b7f10f5](https://github.com/Dementius-cell/Game-Translator/commit/b7f10f5). Its source-equivalent Release build passed with zero warnings/errors and **1724/1724 tests**, plus maintenance and documentation checks. These are local results, not a claim about current remote CI or a published binary release.
+The installed development package uses source commit fec56a6. Persistent cache hits now update the entry and the global hit counter in one SQLite transaction. A preliminary lookup lets misses return without a writer lock. Hits are rechecked inside the transaction. The local Release build passed with zero warnings or errors and **1725/1725 tests**. The previous production change was 0300108. The next owner check is a short unchanged-menu interval followed by a real menu transition. Gameplay stability and release acceptance remain open.
 
 The owner rejected the practical result of the ADR-046 750ms contradiction-hold experiment: no perceived stability improvement, and lingering translations interfered with changed scenes. On 2026-11-21 the installed development package was rolled back using the local file menu-contradiction-hold.disabled beside the executable. It takes effect at the next live start. Earlier fixes remain installed; cache, profiles and diagnostic history were not cleared.
 

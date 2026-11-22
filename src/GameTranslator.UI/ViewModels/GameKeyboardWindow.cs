@@ -30,6 +30,22 @@ public sealed record GameKeyboardWindow(string Name, int ProcessId, IntPtr Handl
         return windows;
     }
 
+    internal static GameKeyboardWindow? FromForeground()
+    {
+        var handle = GetForegroundWindow();
+        GetWindowThreadProcessId(handle, out var pid);
+        if (handle == IntPtr.Zero || pid == 0 || pid == Environment.ProcessId) return null;
+        try
+        {
+            using var process = Process.GetProcessById((int)pid);
+            return new(process.ProcessName, process.Id, handle, process.StartTime.Ticks);
+        }
+        catch (Exception e) when (e is ArgumentException or Win32Exception or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
     internal bool IsForeground()
     {
         if (Handle == IntPtr.Zero || GetForegroundWindow() != Handle) return false;

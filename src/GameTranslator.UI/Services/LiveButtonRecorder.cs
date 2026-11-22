@@ -114,7 +114,7 @@ internal sealed class LiveButtonRecorder : IDisposable
         if (packet.Header.Type == 1)
         {
             var released = (data.KeyFlags & 1) != 0;
-            if (vm.KeyboardWindow is { Handle: var handle } game && handle != IntPtr.Zero)
+            if (vm.EffectiveKeyboardWindow is { Handle: var handle } game && handle != IntPtr.Zero)
                 RecordGameKey(data.VirtualKey, data.MakeCode, data.KeyFlags, released, game.IsForeground());
             else
                 RecordKey(data.VirtualKey, released);

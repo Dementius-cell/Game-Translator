@@ -3436,7 +3436,9 @@ public sealed partial class MainViewModel : ValidatableObservableObject
         }
     }
 
-    public async Task StartLiveTranslationAsync()
+    public Task StartLiveTranslationAsync() => StartLiveSessionAsync(null);
+
+    private async Task StartLiveSessionAsync(GameKeyboardWindow? foreground)
     {
         PipelineStatusSeverity = PipelineStatusSeverity.Normal;
         RefreshValidationState();
@@ -3479,6 +3481,7 @@ public sealed partial class MainViewModel : ValidatableObservableObject
         latestCandidateLifecycleEvents.Clear();
         showingTranslationWaitStatus = false;
         droppedCandidateLifecycleEventCount = 0;
+        SetKeyboardSession(foreground);
         IsLiveTranslationRunning = true;
         PipelineStatus = $"Live translation running for {profile.OcrZones.Count} OCR zone(s). {CreateLiveTimingStatus(liveTiming)}";
         StatusMessage = PipelineStatus;
@@ -3578,6 +3581,7 @@ public sealed partial class MainViewModel : ValidatableObservableObject
                 liveTranslationCancellation.Dispose();
                 liveTranslationCancellation = null;
                 IsLiveTranslationRunning = false;
+                hotkeyKeyboardWindow = null;
                 PipelineStatus = "Live translation stopped.";
                 PipelineStatusSeverity = PipelineStatusSeverity.Normal;
                 StatusMessage = PipelineStatus;
@@ -3964,7 +3968,9 @@ public sealed partial class MainViewModel : ValidatableObservableObject
                     return;
                 }
 
-                await StartLiveTranslationAsync();
+                var foreground = DiagnosticsEnabled && DiagnosticsInput && DiagnosticsButtons
+                    ? GameKeyboardWindow.FromForeground() : null;
+                await StartLiveSessionAsync(foreground);
                 break;
             case GlobalHotkeyAction.RecognizeOcrPreview:
                 if (IsBusy)

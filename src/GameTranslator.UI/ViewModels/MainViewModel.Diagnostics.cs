@@ -10,6 +10,16 @@ public sealed partial class MainViewModel
     private readonly Queue<(DateTimeOffset At, string Button)> buttonLog = new();
     private int droppedButtons;
     public GameKeyboardWindow? KeyboardWindow { get; set; }
+    private GameKeyboardWindow? hotkeyKeyboardWindow;
+    internal GameKeyboardWindow? EffectiveKeyboardWindow =>
+        KeyboardWindow is { Handle: var handle } && handle != IntPtr.Zero ? KeyboardWindow : hotkeyKeyboardWindow;
+    private string lastKeyboardMode = "navigation";
+    private void SetKeyboardSession(GameKeyboardWindow? foreground)
+    {
+        hotkeyKeyboardWindow = foreground;
+        lastKeyboardMode = EffectiveKeyboardWindow == null ? "navigation"
+            : ReferenceEquals(EffectiveKeyboardWindow, hotkeyKeyboardWindow) ? "hotkey foreground" : "manual window";
+    }
 
     public bool CanChangeOverlayRecording => !IsBusy && !IsLiveTranslationRunning && overlayService is IOverlayCaptureControl;
     public bool OverlayRecordingAllowed
@@ -73,6 +83,7 @@ public sealed partial class MainViewModel
         lock (buttonLog)
         {
             builder.AppendLine($"Session input buttons (UTC), device registered: {ButtonDeviceAvailable}, dropped oldest: {droppedButtons}");
+            builder.AppendLine($"Keyboard mode at session start: {lastKeyboardMode}");
             builder.AppendLine($"Gamepad input: {GamepadCaptureStatus}. Gamepad1–4 use XInput slot numbers; Connected/Disconnected are device events. Presses only, no held repeats; times are observations, not hardware timestamps.");
             foreach (var item in buttonLog) builder.AppendLine($"  At={item.At:O} Button={item.Button}");
         }

@@ -2896,6 +2896,28 @@ public sealed class ProfileManagerViewModelTests
     }
 
     [Fact]
+    public void ButtonRecorder_AutomaticWindowIsSessionScopedAndManualWindowHasPriority()
+    {
+        var vm = CreateMainViewModel(new InMemoryProfileRepository(), new TestSettingsService());
+        var type = vm.GetType();
+        var manual = type.GetProperty("KeyboardWindow")!;
+        var effective = type.GetProperty("EffectiveKeyboardWindow", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var start = type.GetMethod("SetKeyboardSession", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        object Window(int id) => Activator.CreateInstance(manual.PropertyType, "game", id, new IntPtr(id), 1L)!;
+        var game = Window(1);
+        var other = Window(2);
+        manual.SetValue(vm, Window(0));
+        start.Invoke(vm, [game]);
+        Assert.Same(game, effective.GetValue(vm));
+        manual.SetValue(vm, other);
+        start.Invoke(vm, [game]);
+        Assert.Same(other, effective.GetValue(vm));
+        manual.SetValue(vm, null);
+        start.Invoke(vm, [null]);
+        Assert.Null(effective.GetValue(vm));
+    }
+
+    [Fact]
     public async Task ButtonRecorder_RegistersAndUnregistersWithLiveSettings()
     {
         await RunOnStaThreadAsync(() =>

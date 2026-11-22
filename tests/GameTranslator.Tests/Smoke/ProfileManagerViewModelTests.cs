@@ -2911,6 +2911,16 @@ public sealed class ProfileManagerViewModelTests
             SetPropertyValue(vm, "DiagnosticsButtons", true);
             SetPropertyValue(vm, "IsLiveTranslationRunning", true);
             Assert.Equal(true, registered.GetValue(recorder));
+            var key = type.GetMethod("RecordKey", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            foreach (var (code, released) in new[] { (0x51, false), (0x51, false), (0x51, true),
+                (0x45, false), (0x45, true), (0x51, false), (0x41, false) })
+                key.Invoke(recorder, [(ushort)code, released]);
+            var report = new StringBuilder();
+            vm.GetType().GetMethod("AppendButtonLog", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(vm, [report]);
+            var buttons = report.ToString().Split(Environment.NewLine)
+                .Where(line => line.Contains(" Button=", StringComparison.Ordinal))
+                .Select(line => line.Split(" Button=")[1]);
+            Assert.Equal(new[] { "Q", "E", "Q" }, buttons);
             SetPropertyValue(vm, "DiagnosticsEnabled", false);
             Assert.Equal(false, registered.GetValue(recorder));
             SetPropertyValue(vm, "DiagnosticsEnabled", true);
@@ -2966,6 +2976,7 @@ public sealed class ProfileManagerViewModelTests
             settings,
             logger: logger);
         SetPropertyValue(viewModel, "DiagnosticsReportMiB", 4);
+        SetPropertyValue(viewModel, "DiagnosticsButtons", true);
         ConfigureValidDraftProfile(viewModel, "Live diagnostics");
         InvokeMethod(viewModel, "AddZone");
 
@@ -2976,6 +2987,9 @@ public sealed class ProfileManagerViewModelTests
                 && Directory.EnumerateFiles(diagnosticsDirectory, "*.txt").Any(
                     path => Path.GetFileName(path).Contains("start-live", StringComparison.Ordinal)));
 
+            var record = viewModel.GetType().GetMethod("RecordButton", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            record.Invoke(viewModel, ["Q"]);
+            record.Invoke(viewModel, ["E"]);
             InvokeMethod(viewModel, "StopLiveTranslation");
             await WaitForConditionAsync(() => !(bool)(GetPropertyValue(viewModel, "IsLiveTranslationRunning") ?? true));
             // File creation precedes completion of the asynchronous write and handle disposal.
@@ -2994,6 +3008,8 @@ public sealed class ProfileManagerViewModelTests
             Assert.Contains("Live candidate pipeline", stoppedReport, StringComparison.Ordinal);
             Assert.Contains("Candidate grouping geometry", stoppedReport, StringComparison.Ordinal);
             Assert.Contains("Live candidate lifecycle", stoppedReport, StringComparison.Ordinal);
+            Assert.Contains(" Button=Q", stoppedReport, StringComparison.Ordinal);
+            Assert.Contains(" Button=E", stoppedReport, StringComparison.Ordinal);
             Assert.Contains("LiveTimingPreset: Balanced", stoppedReport, StringComparison.Ordinal);
             Assert.Contains("RequiredGroupingObservations: 3", stoppedReport, StringComparison.Ordinal);
             Assert.Contains("MinimumGroupingDurationMs: 250", stoppedReport, StringComparison.Ordinal);

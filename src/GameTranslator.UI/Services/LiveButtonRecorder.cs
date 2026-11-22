@@ -113,10 +113,7 @@ internal sealed class LiveButtonRecorder : IDisposable
         var data = packet.Data;
         if (packet.Header.Type == 1)
         {
-            var name = NavigationName(data.VirtualKey);
-            if (name is null) return IntPtr.Zero;
-            if ((data.KeyFlags & 1) != 0) held.Remove(data.VirtualKey);
-            else if (held.Add(data.VirtualKey)) vm.RecordButton(name);
+            RecordKey(data.VirtualKey, (data.KeyFlags & 1) != 0);
         }
         else if (packet.Header.Type == 0)
         {
@@ -132,11 +129,20 @@ internal sealed class LiveButtonRecorder : IDisposable
         return IntPtr.Zero;
     }
 
+    private void RecordKey(ushort virtualKey, bool released)
+    {
+        var name = NavigationName(virtualKey);
+        if (name is null) return;
+        if (released) held.Remove(virtualKey);
+        else if (held.Add(virtualKey)) vm.RecordButton(name);
+    }
+
     private static string? NavigationName(ushort key) => key switch
     {
         8 => "Backspace", 9 => "Tab", 13 => "Enter", 27 => "Escape", 32 => "Space",
         33 => "PageUp", 34 => "PageDown", 35 => "End", 36 => "Home", 37 => "Left",
-        38 => "Up", 39 => "Right", 40 => "Down", 45 => "Insert", 46 => "Delete", _ => null
+        38 => "Up", 39 => "Right", 40 => "Down", 45 => "Insert", 46 => "Delete",
+        0x51 => "Q", 0x45 => "E", _ => null
     };
 
     public void Dispose()

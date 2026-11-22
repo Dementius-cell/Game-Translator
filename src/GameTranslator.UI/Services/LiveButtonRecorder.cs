@@ -113,7 +113,11 @@ internal sealed class LiveButtonRecorder : IDisposable
         var data = packet.Data;
         if (packet.Header.Type == 1)
         {
-            RecordKey(data.VirtualKey, (data.KeyFlags & 1) != 0);
+            var released = (data.KeyFlags & 1) != 0;
+            if (vm.KeyboardWindow is { Handle: var handle } game && handle != IntPtr.Zero)
+                RecordGameKey(data.VirtualKey, data.MakeCode, data.KeyFlags, released, game.IsForeground());
+            else
+                RecordKey(data.VirtualKey, released);
         }
         else if (packet.Header.Type == 0)
         {
@@ -135,6 +139,29 @@ internal sealed class LiveButtonRecorder : IDisposable
         if (name is null) return;
         if (released) held.Remove(virtualKey);
         else if (held.Add(virtualKey)) vm.RecordButton(name);
+    }
+
+    private void RecordGameKey(ushort key, ushort scan, ushort flags, bool released, bool foreground)
+    {
+        if (key is 0 or >= 255) return;
+        var extended = (flags & 2) != 0;
+        var identity = (ushort)(key switch
+        {
+            0x10 => scan == 0x36 ? 0xA1 : 0xA0,
+            0x11 => extended ? 0xA3 : 0xA2,
+            0x12 => extended ? 0xA5 : 0xA4,
+            0x0D when extended => 0x10D,
+            _ => key,
+        });
+        if (released) { held.Remove(identity); return; }
+        if (!foreground || !held.Add(identity)) return;
+        var name = identity == 0x10D ? "NumPadEnter" : NavigationName(identity);
+        if (name is null)
+        {
+            var mapped = System.Windows.Input.KeyInterop.KeyFromVirtualKey(identity);
+            name = mapped == System.Windows.Input.Key.None ? $"VK-{identity:X2}" : mapped.ToString();
+        }
+        vm.RecordButton(name);
     }
 
     private static string? NavigationName(ushort key) => key switch
@@ -162,6 +189,7 @@ internal sealed class LiveButtonRecorder : IDisposable
     [StructLayout(LayoutKind.Explicit, Size = 24)]
     private struct Payload
     {
+        [FieldOffset(0)] public ushort MakeCode;
         [FieldOffset(2)] public ushort KeyFlags;
         [FieldOffset(4)] public ushort MouseFlags;
         [FieldOffset(6)] public short Wheel;

@@ -11,6 +11,15 @@ namespace GameTranslator.UI.Views;
 
 public partial class ShellView : UserControl
 {
+    private void OpenKeyboardWindows(object sender, EventArgs e)
+    {
+        var picker = (ComboBox)sender;
+        var selected = picker.SelectedItem as GameKeyboardWindow;
+        var windows = GameKeyboardWindow.ListOpen();
+        picker.ItemsSource = windows;
+        picker.SelectedItem = windows.FirstOrDefault(window => window == selected);
+    }
+
     private const double WelcomeTourSpotlightPadding = 8;
 
     private enum ZoneSurfaceInteractionMode

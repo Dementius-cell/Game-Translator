@@ -1,4 +1,4 @@
-﻿<UserControl
+<UserControl
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:loc="clr-namespace:GameTranslator.UI.Localization"
@@ -1397,6 +1397,11 @@
                                         <StackPanel IsEnabled="{Binding DiagnosticsEnabled}">
                                             <CheckBox Content="{loc:Text LiveDiagInput}" IsChecked="{Binding DiagnosticsInput}"/>
                                             <CheckBox Margin="16,0,0,0" IsEnabled="{Binding DiagnosticsInput}" Content="{loc:Text LiveDiagButtons}" ToolTip="{loc:Text LiveDiagGamepadTip}" IsChecked="{Binding DiagnosticsButtons}"/>
+                                            <StackPanel Margin="32,2,0,4" IsEnabled="{Binding DiagnosticsButtons}">
+                                                <TextBlock Text="{loc:Text LiveDiagKeyboardWindow}" TextWrapping="Wrap"/>
+                                                <ComboBox SelectedItem="{Binding KeyboardWindow, Mode=TwoWay}" DisplayMemberPath="Name"
+                                                          DropDownOpened="OpenKeyboardWindows"/>
+                                            </StackPanel>
                                             <CheckBox Content="{loc:Text LiveDiagFrames}" IsChecked="{Binding DiagnosticsFrames}"/>
                                             <WrapPanel Margin="0,6,0,0">
                                                 <TextBlock VerticalAlignment="Center" Text="{loc:Text LiveDiagReportSize}"/>

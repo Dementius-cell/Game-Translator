@@ -2921,6 +2921,21 @@ public sealed class ProfileManagerViewModelTests
                 .Where(line => line.Contains(" Button=", StringComparison.Ordinal))
                 .Select(line => line.Split(" Button=")[1]);
             Assert.Equal(new[] { "Q", "E", "Q" }, buttons);
+            var gameKey = type.GetMethod("RecordGameKey", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            void Press(ushort vk, bool released = false, bool foreground = true, ushort flags = 0) =>
+                gameKey.Invoke(recorder, [vk, (ushort)0, flags, released, foreground]);
+            Press(0x42, foreground: false);
+            Press(0x42);
+            Press(0x42);
+            Press(0x42, released: true, foreground: false);
+            Press(0x42);
+            Press(0x74);
+            Press(0x0D, flags: 2);
+            report.Clear();
+            vm.GetType().GetMethod("AppendButtonLog", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(vm, [report]);
+            Assert.Equal(new[] { "Q", "E", "Q", "B", "B", "F5", "NumPadEnter" },
+                report.ToString().Split(Environment.NewLine).Where(line => line.Contains(" Button=", StringComparison.Ordinal))
+                    .Select(line => line.Split(" Button=")[1]));
             SetPropertyValue(vm, "DiagnosticsEnabled", false);
             Assert.Equal(false, registered.GetValue(recorder));
             SetPropertyValue(vm, "DiagnosticsEnabled", true);

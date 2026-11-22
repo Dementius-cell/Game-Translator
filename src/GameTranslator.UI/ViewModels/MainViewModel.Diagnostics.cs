@@ -9,6 +9,8 @@ public sealed partial class MainViewModel
     private readonly LiveDiagnosticsPreferences diagnostics;
     private readonly Queue<(DateTimeOffset At, string Button)> buttonLog = new();
     private int droppedButtons;
+    public GameKeyboardWindow? KeyboardWindow { get; set; }
+
     public bool CanChangeOverlayRecording => !IsBusy && !IsLiveTranslationRunning && overlayService is IOverlayCaptureControl;
     public bool OverlayRecordingAllowed
     {

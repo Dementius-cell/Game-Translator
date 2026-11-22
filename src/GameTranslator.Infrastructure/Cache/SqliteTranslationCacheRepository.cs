@@ -46,6 +46,16 @@ public sealed class SqliteTranslationCacheRepository : ITranslationCacheReposito
         AddKeyParameters(command, key);
         command.Parameters.AddWithValue("$now", ToStorageValue(now));
 
+        // Misses need no writer lock. Recheck hits under the transaction in case
+        // another connection replaced or removed the row after the initial read.
+        if (await command.ExecuteScalarAsync(cancellationToken) is null)
+        {
+            return null;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        await using var transaction = connection.BeginTransaction();
+        command.Transaction = transaction;
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         if (!await reader.ReadAsync(cancellationToken))
         {
@@ -58,8 +68,10 @@ public sealed class SqliteTranslationCacheRepository : ITranslationCacheReposito
         var hitCount = reader.GetInt64(4) + 1;
         await reader.DisposeAsync();
 
-        await UpdateHitAsync(connection, key, now, hitCount, cancellationToken);
-        await IncrementStatisticAsync(connection, "persistent_hits", 1, cancellationToken);
+        await UpdateHitAsync(connection, transaction, key, now, hitCount, cancellationToken);
+        await IncrementStatisticAsync(connection, transaction, "persistent_hits", 1, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        transaction.Commit();
 
         return new TranslationCacheEntry(
             key,
@@ -126,7 +138,7 @@ public sealed class SqliteTranslationCacheRepository : ITranslationCacheReposito
         command.Parameters.AddWithValue("$hit_count", entry.HitCount);
         await command.ExecuteNonQueryAsync(cancellationToken);
 
-        await IncrementStatisticAsync(connection, "stores", 1, cancellationToken);
+        await IncrementStatisticAsync(connection, transaction, "stores", 1, cancellationToken);
         transaction.Commit();
     }
 
@@ -149,7 +161,7 @@ public sealed class SqliteTranslationCacheRepository : ITranslationCacheReposito
         var deleted = await command.ExecuteNonQueryAsync(cancellationToken);
         if (deleted > 0)
         {
-            await IncrementStatisticAsync(connection, "cleanup_deleted", deleted, cancellationToken);
+            await IncrementStatisticAsync(connection, null, "cleanup_deleted", deleted, cancellationToken);
         }
 
         return deleted;
@@ -277,12 +289,14 @@ public sealed class SqliteTranslationCacheRepository : ITranslationCacheReposito
 
     private static async Task UpdateHitAsync(
         SqliteConnection connection,
+        SqliteTransaction transaction,
         TranslationCacheKey key,
         DateTimeOffset now,
         long hitCount,
         CancellationToken cancellationToken)
     {
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             UPDATE translations
             SET last_accessed_at_utc = $last_accessed_at_utc,
@@ -304,11 +318,13 @@ public sealed class SqliteTranslationCacheRepository : ITranslationCacheReposito
 
     private static async Task IncrementStatisticAsync(
         SqliteConnection connection,
+        SqliteTransaction? transaction,
         string name,
         long increment,
         CancellationToken cancellationToken)
     {
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO cache_statistics (name, value)
             VALUES ($name, $increment)

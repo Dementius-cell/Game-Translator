@@ -1,25 +1,32 @@
-# Game-Translator
+# Game Translator
 
-Game-Translator is a Windows 11 desktop application for real-time screen OCR and translation overlays in games, comics, and other bounded on-screen regions. The solution contains four production modules (`Domain`, `Application`, `Infrastructure`, and `UI`) plus one verification project (`GameTranslator.Tests`).
+Game Translator переводит текст прямо на экране игры в Windows 11. Выберите область, где появляются реплики, и продолжайте играть: приложение распознаёт текст на новых кадрах и показывает перевод поверх игры. **Фон может двигаться** — например, камера продолжает следовать за персонажем, пока внизу экрана меняются субтитры.
 
-The current normal pipeline is: manual OCR zone → GPU Paddle text detection → bounded writing-system grouping → Tesseract crop recognition → the explicitly selected translator → per-region overlay. Windows OCR and Tesseract remain supported OCR engines; the detector worker is an Infrastructure adapter, not a fifth product module.
+## Что можно переводить
 
-For installation, first-run setup, OCR language packs, providers, cache, hotkeys, and diagnostics, see the [user guide](docs/user-guide.md).
+- **Субтитры и диалоги.** Достаточно выделить полосу субтитров один раз. Внутри неё детектор находит строки заново по мере смены кадра. Для текста, который появляется по буквам, можно включить ожидание стабильной строки.
+- **Меню и интерфейс.** В одной зоне могут находиться несколько подписей, подсказок и значений. Приложение находит текстовые области и размещает перевод рядом с соответствующей надписью. Для часто встречающегося текста проверяет кэш в памяти и на диске перед обращением к переводчику.
+- **Комиксы и вертикальный текст.** Для японского и китайского доступны вертикальные модели Tesseract. Направление распознавания можно задать вручную, если автоматический выбор не подходит для страницы.
+- **Несколько областей одной игры.** Например, выделите одну зону для реплик, вторую — для описаний предметов. Сохраните зоны, языки и настройки оверлея в профиль и загружайте его в следующих сеансах.
 
-For the current menu implementation and remaining overlay, OCR and memory limitations, see [Menu r15 source status](docs/agents/menu-r15-status.md). Source availability does not imply release or live-acceptance completion.
+Распознавание идёт локально: Windows Graphics Capture получает изображение, GPU-детектор Paddle находит текст, а Tesseract читает найденные фрагменты. Выбранный сервис переводит распознанный текст. Поддерживаются официальные API Google, Azure и Yandex с ключом пользователя и отдельно включаемые экспериментальные веб-провайдеры. Приложение работает с изображением экрана без доступа к памяти игры.
 
-## Reproducible live-Paddle build
+## Как попробовать
 
-The source repository deliberately excludes third-party game/manga screenshots, local OCR/translation reports, release candidates, Paddle model files, and Tesseract language data. It does contain a small tracked deterministic calibration set; generated evidence and owner-provided source material remain local-only under ignored `artifacts/`, `work/`, `outputs/`, application-data, and the locally installed tessdata directory unless the owner explicitly promotes a specific artifact.
+1. В настройках выберите исходный язык, язык перевода и провайдера. Проверьте, что установлен пакет OCR для исходного языка.
+2. Откройте игру, создайте профиль и выделите область с текстом. Удобно начать с одной реплики или полосы субтитров.
+3. Нажмите **Ctrl+Alt+T** для непрерывного перевода. Повторное нажатие приостанавливает его. **Ctrl+Shift+F7** переводит один кадр, **Ctrl+Alt+O** скрывает или показывает оверлей.
 
-To assemble the current ADR-030 live-Paddle package class, use a Windows x64 host with:
+Установка, первый запуск и настройка зон описаны пошагово в [руководстве пользователя](docs/user-guide.md).
 
-- .NET SDK 9;
-- CPython 3.12.10 x64, installed from the official Python release;
-- an NVIDIA GPU and driver that make `paddlepaddle-gpu` available;
-- network access for the first bootstrap only.
+## Состояние проекта
 
-From a clean clone, run:
+Актуальная версия разрабатывается в ветке `main`. Исходники и инструкции для локальной сборки доступны здесь; опубликованные бинарные релизы могут отставать. На сложном фоне и декоративных шрифтах возможны ошибки OCR. В некоторых меню перевод всё ещё может ненадолго исчезать при неизменной надписи. Ход работы и результаты игровых проверок собраны в [сводке состояния](docs/agents/menu-r15-status.md) и [задаче о стабильности оверлея](https://github.com/Dementius-cell/Game-Translator/issues/59).
+
+<details>
+<summary><strong>Сборка из исходников с GPU-детектором Paddle</strong></summary>
+
+Для сборки понадобятся Windows x64, .NET SDK 9, CPython 3.12.10 x64 и видеокарта NVIDIA с драйвером, совместимым с закреплённой версией Paddle GPU. Первичная загрузка зависимостей и моделей требует доступа к сети. Выполните из корня репозитория:
 
 ```powershell
 .\tools\bootstrap-paddle-runtime.ps1 `
@@ -43,55 +50,8 @@ dotnet test GameTranslator.sln -c Release --no-build --no-restore
   -ReleaseName v0.1.0-local-paddle
 ```
 
-The bootstrap pins CPython/Paddle package versions (including the official Paddle CUDA 12.9 wheel index) and verifies the PP-OCRv6 detector and seven Tesseract packs by SHA-256. The first run downloads only their official distributions. The package build requires the exact locked language-pack set and verifies every pack before copying it; if the GPU runtime is unavailable or a language pack is missing, unexpected or changed, the script fails rather than silently producing an incomplete package.
+Скрипты проверяют SHA-256 модели детектора и семи языковых пакетов. Если языковые данные уже скачаны в отдельную папку, передайте её через `-TesseractSourceDirectory` скрипту сборки или проверки среды.
 
-Current publication boundary: source and tests are maintained on main. Local test builds and release candidates are separate from the source update; public binary releases require a separate release decision.
+</details>
 
-## Current source status
-
-See [Menu r15 source status](docs/agents/menu-r15-status.md) and [issue #59](https://github.com/Dementius-cell/Game-Translator/issues/59) for the current implementation, verified build and remaining acceptance. ADR-037 background OCR initialization and its readiness banner are implemented. Historical test totals are evidence for their dated snapshots, not current suite targets.
-
-As of 2026-11-22, the installed development build uses source 220c407 and passed 1726/1726 local regression tests. Persistent cache hits update both counters in one transaction. In the subsequent game run the owner reported a slight improvement, but translations still disappeared on an unchanged menu. Opted-in keyboard diagnostics now bind to the foreground game window when translation starts by hotkey. The installed package keeps the 750ms contradiction hold disabled through the local menu-contradiction-hold.disabled marker. A clean UI build enables that experiment without the marker. Release acceptance remains open.
-
-## Documentation
-
-Start here:
-
-- [Documentation index](docs/README.md)
-- [User guide](docs/user-guide.md)
-- [Project Constitution](docs/00-project-constitution.md)
-- [Technical Specification](docs/01-technical-specification.md)
-- [Architecture](docs/02-architecture.md)
-- [Implementation Roadmap](docs/04-implementation-roadmap.md)
-- [Sprint Plan](docs/06-sprint-development-plan.md)
-- [Definition of Done + Quality Gates](docs/07-definition-of-done-quality-gates.md)
-- [AI Development Rules](docs/05-ai-development-rules.md)
-
-Governance and AI-agent materials:
-
-- [Architecture Decision Records](docs/adr/README.md)
-- [Change Approval Required](docs/governance/change-approval-required.md)
-- [Master Prompt](docs/prompts/master-prompt.md)
-- [Agent Startup Manifest](docs/ai/agent-startup-manifest.md)
-
-Developer module guides:
-
-- [Domain](src/GameTranslator.Domain/README.md)
-- [Application](src/GameTranslator.Application/README.md)
-- [Infrastructure](src/GameTranslator.Infrastructure/README.md)
-- [UI](src/GameTranslator.UI/README.md)
-
-## Required Direction
-
-- Language: C#
-- UI: WPF
-- Architecture: Clean Architecture + MVVM
-- Capture: Windows Graphics Capture
-- OCR: GPU Paddle text detector → bounded grouping → Tesseract crop recognition; Windows OCR and Tesseract remain supported engines
-- Translation cache: SQLite
-- Secrets: Windows Credential Manager
-
-The application must not inject into game processes, read game memory, bypass anti-cheat systems, or use DLL injection.
-
-
-For packaging from a separately verified language-data directory, pass `-TesseractSourceDirectory` to the build script (or runtime verifier). All seven locked packs are still hash-checked. This avoids replacing any locally preserved root language data.
+[Документация проекта](docs/README.md) · [Архитектура](docs/02-architecture.md) · [План разработки](docs/04-implementation-roadmap.md)

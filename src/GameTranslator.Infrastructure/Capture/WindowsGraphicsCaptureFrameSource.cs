@@ -347,26 +347,6 @@ public sealed class WindowsGraphicsCaptureFrameSource(GameTranslator.Application
         return bytes;
     }
 
-    private static byte[] CropFrame(
-        byte[] sourceBytes,
-        int sourceStride,
-        CaptureRegion region,
-        int targetStride)
-    {
-        var targetBytes = new byte[checked(targetStride * region.Height)];
-        var sourceXOffset = checked(region.X * BytesPerPixel);
-
-        for (var row = 0; row < region.Height; row++)
-        {
-            var sourceOffset = checked(((region.Y + row) * sourceStride) + sourceXOffset);
-            var targetOffset = checked(row * targetStride);
-
-            Array.Copy(sourceBytes, sourceOffset, targetBytes, targetOffset, targetStride);
-        }
-
-        return targetBytes;
-    }
-
     private sealed record PendingCapture(
         CaptureRegion Region,
         TaskCompletionSource<CapturedFrame> Completion);
@@ -407,18 +387,9 @@ public sealed class WindowsGraphicsCaptureFrameSource(GameTranslator.Application
             }
 
             var targetStride = checked(region.Width * BytesPerPixel);
-            var croppedBytes = CropFrame(PixelData, Stride, region, targetStride);
-
-            return new CapturedFrame(
-                region,
-                region.Width,
-                region.Height,
-                targetStride,
-                "Bgra32",
-                croppedBytes,
-                deliveredAt,
-                Origin,
-                isCachedReuse);
+            var offset = checked(region.Y * Stride + region.X * BytesPerPixel);
+            return CapturedFrame.CopyRows(region, targetStride, "Bgra32", PixelData.AsSpan(offset), Stride,
+                deliveredAt, Origin, isCachedReuse);
         }
     }
 

@@ -24,6 +24,42 @@ public sealed class WindowsGraphicsCaptureFrameSourceTests
         Assert.True(reused.IsCachedReuse);
     }
 
+    [Theory]
+    [InlineData(0, 0, 4, 3, 16)]
+    [InlineData(0, 1, 4, 2, 20)]
+    [InlineData(2, 1, 2, 2, 16)]
+    public void SnapshotCrop_CopiesOnlySelectedPixelsIntoIndependentRows(int x, int y, int width, int height, int sourceStride)
+    {
+        var source = Enumerable.Range(0, sourceStride * 3).Select(i => (byte)i).ToArray();
+        var region = new CaptureRegion(x, y, width, height);
+        var origin = new CaptureFrameOrigin(Guid.NewGuid(), TimeSpan.FromSeconds(1), DateTimeOffset.UtcNow);
+        var snapshot = new WindowsGraphicsCaptureFrameSource.FullFrameSnapshot(4, 3, sourceStride, source, origin);
+        var cropped = snapshot.Crop(region, origin.CapturedAt);
+        var expected = Enumerable.Range(y, height)
+            .SelectMany(row => source.Skip(row * sourceStride + x * 4).Take(width * 4)).ToArray();
+
+        Array.Fill(source, (byte)255);
+
+        Assert.Equal(expected, cropped.PixelData.ToArray());
+        Assert.Equal(region, cropped.Region);
+        Assert.Equal(width * 4, cropped.Stride);
+    }
+
+    [Fact]
+    public void SnapshotCrop_AllocatesOnlyOneLargePixelBuffer()
+    {
+        const int sourceStride = 1024 * 4;
+        var region = new CaptureRegion(1, 0, 1023, 512);
+        var origin = new CaptureFrameOrigin(Guid.NewGuid(), TimeSpan.Zero, DateTimeOffset.UtcNow);
+        var snapshot = new WindowsGraphicsCaptureFrameSource.FullFrameSnapshot(1024, 512, sourceStride,
+            new byte[sourceStride * 512], origin);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var crop = snapshot.Crop(region, origin.CapturedAt);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.InRange(allocated, (long)crop.PixelData.Length, crop.PixelData.Length + 32_768L);
+    }
+
     [Fact]
     public void IdenticalPixelsFromDifferentCompositorFrames_HaveDifferentOrigins()
     {

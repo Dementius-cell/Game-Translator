@@ -27,6 +27,18 @@ public sealed class TextCandidateRegionOcrServiceTests
         Assert.Equal(CapturedAt, crop.CapturedAt);
     }
 
+    [Fact]
+    public void CandidateCrop_PacksOffsetRowsAtTheirAbsoluteScreenPosition()
+    {
+        var pixels = Enumerable.Range(0, 60).Select(i => (byte)i).ToArray();
+        var source = new CapturedFrame(new CaptureRegion(100, 200, 4, 3), 4, 3, 20, "Bgra32", pixels, CapturedAt);
+        var crop = TextCandidateRegionOcrService.CreateCroppedFrame(source, new BoundingBox(2, 1, 2, 2));
+
+        Assert.Equal(new CaptureRegion(102, 201, 2, 2), crop.Region);
+        Assert.Equal(8, crop.Stride);
+        Assert.Equal(pixels[28..36].Concat(pixels[48..56]).ToArray(), crop.PixelData.ToArray());
+    }
+
     [Theory]
     [InlineData(1, 0)]
     [InlineData(2, 17)]

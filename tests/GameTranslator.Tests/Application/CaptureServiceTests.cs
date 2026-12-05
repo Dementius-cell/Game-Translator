@@ -7,6 +7,19 @@ public sealed class CaptureServiceTests
     private static readonly CaptureRegion SelectedRegion = new(120, 240, 320, 180);
 
     [Fact]
+    public void CopyRows_AllowsLastRowWithoutPaddingAndRejectsMissingPixels()
+    {
+        var region = new CaptureRegion(10, 20, 2, 2);
+        var source = Enumerable.Range(0, 20).Select(i => (byte)i).ToArray();
+        var frame = CapturedFrame.CopyRows(region, 8, "Bgra32", source, 12, DateTimeOffset.UnixEpoch, null, false);
+        Assert.Equal(source[..8].Concat(source[12..]).ToArray(), frame.PixelData.ToArray());
+        Assert.Throws<ArgumentException>(() =>
+            CapturedFrame.CopyRows(region, 8, "Bgra32", source.AsSpan(0, 19), 12, DateTimeOffset.UnixEpoch, null, false));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            CapturedFrame.CopyRows(region, 8, "Bgra32", source, 7, DateTimeOffset.UnixEpoch, null, false));
+    }
+
+    [Fact]
     public async Task RecordingCapture_RejectsPreHideAndUnknownSourcesEvenWhenDeliveredNow()
     {
         var calls = 0;

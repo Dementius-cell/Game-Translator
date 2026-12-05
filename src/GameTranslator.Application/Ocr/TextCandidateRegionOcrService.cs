@@ -363,28 +363,11 @@ public sealed class TextCandidateRegionOcrService
                 $"Tesseract candidate OCR requires {SupportedPixelFormat} captured frames, but received '{frame.PixelFormat}'.");
         }
 
-        var targetStride = checked(bounds.Width * BytesPerPixel);
-        var pixels = new byte[checked(targetStride * bounds.Height)];
-        var source = frame.PixelData.Span;
-        for (var row = 0; row < bounds.Height; row++)
-        {
-            var sourceOffset = checked((bounds.Y + row) * frame.Stride + bounds.X * BytesPerPixel);
-            var targetOffset = checked(row * targetStride);
-            source.Slice(sourceOffset, targetStride).CopyTo(pixels.AsSpan(targetOffset, targetStride));
-        }
-
-        return new CapturedFrame(
-            new CaptureRegion(
-                checked(frame.Region.X + bounds.X),
-                checked(frame.Region.Y + bounds.Y),
-                bounds.Width,
-                bounds.Height),
-            bounds.Width,
-            bounds.Height,
-            targetStride,
-            frame.PixelFormat,
-            pixels,
-            frame.CapturedAt, frame.Origin, frame.IsCachedReuse);
+        var region = new CaptureRegion(checked(frame.Region.X + bounds.X), checked(frame.Region.Y + bounds.Y),
+            bounds.Width, bounds.Height);
+        var offset = checked(bounds.Y * frame.Stride + bounds.X * BytesPerPixel);
+        return CapturedFrame.CopyRows(region, checked(bounds.Width * BytesPerPixel), frame.PixelFormat,
+            frame.PixelData.Span[offset..], frame.Stride, frame.CapturedAt, frame.Origin, frame.IsCachedReuse);
     }
 
     private static bool Intersects(BoundingBox left, BoundingBox right)

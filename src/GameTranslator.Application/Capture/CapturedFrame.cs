@@ -29,6 +29,21 @@ public sealed class CapturedFrame
         DateTimeOffset capturedAt,
         CaptureFrameOrigin? origin,
         bool isCachedReuse = false)
+        : this(region, width, height, stride, pixelFormat, pixelData.Length, capturedAt, origin, isCachedReuse)
+    {
+        pixelData.Span.CopyTo(this.pixelData);
+    }
+
+    private CapturedFrame(
+        CaptureRegion region,
+        int width,
+        int height,
+        int stride,
+        string pixelFormat,
+        int pixelDataLength,
+        DateTimeOffset capturedAt,
+        CaptureFrameOrigin? origin,
+        bool isCachedReuse)
     {
         if (width <= 0)
         {
@@ -48,7 +63,7 @@ public sealed class CapturedFrame
         ArgumentException.ThrowIfNullOrWhiteSpace(pixelFormat);
 
         var requiredBytes = checked(stride * height);
-        if (pixelData.Length < requiredBytes)
+        if (pixelDataLength < requiredBytes)
         {
             throw new ArgumentException(
                 "Captured frame pixel data must contain at least stride times height bytes.",
@@ -60,10 +75,34 @@ public sealed class CapturedFrame
         Height = height;
         Stride = stride;
         PixelFormat = pixelFormat;
-        this.pixelData = pixelData.ToArray();
+        pixelData = new byte[pixelDataLength];
         CapturedAt = capturedAt;
         Origin = origin;
         IsCachedReuse = isCachedReuse;
+    }
+
+    /// <summary>Copies rows starting at the first pixel of the region into an independently owned, packed frame.</summary>
+    public static CapturedFrame CopyRows(
+        CaptureRegion region, int rowBytes, string pixelFormat, ReadOnlySpan<byte> sourceRows, int sourceStride,
+        DateTimeOffset capturedAt, CaptureFrameOrigin? origin, bool isCachedReuse)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(sourceStride, rowBytes);
+        var sourceLength = checked((region.Height - 1) * sourceStride + rowBytes);
+        if (sourceRows.Length < sourceLength)
+            throw new ArgumentException("Source pixels must cover every requested row.", nameof(sourceRows));
+
+        var frame = new CapturedFrame(region, region.Width, region.Height, rowBytes, pixelFormat,
+            checked(rowBytes * region.Height), capturedAt, origin, isCachedReuse);
+        if (sourceStride == rowBytes)
+        {
+            sourceRows[..sourceLength].CopyTo(frame.pixelData);
+        }
+        else
+        {
+            for (var row = 0; row < region.Height; row++)
+                sourceRows.Slice(row * sourceStride, rowBytes).CopyTo(frame.pixelData.AsSpan(row * rowBytes, rowBytes));
+        }
+        return frame;
     }
 
     public CaptureRegion Region { get; }

@@ -193,13 +193,17 @@ public sealed partial class TranslationPipelineServiceTests
         }
         Assert.True(renewals >= 12);
         Assert.InRange(engine.Requests.Count, 4, 8); // 24 refreshes, including repeated independent audits.
+        var callsBeforeCorrection = engine.Requests.Count;
         text = correction; // Simulate correcting a stable OCR error on the same pixels.
         for (var i = 0; i < 14; i++)
         {
             await session.RefreshAsync();
             await session.PublishCompletedWorkAsync();
+            if (engine.Requests.Count == callsBeforeCorrection + 1)
+                Assert.Empty(overlay.CurrentSnapshot!.TextItems);
             clock.Advance(TimeSpan.FromMilliseconds(500));
         }
+        Assert.True(engine.Requests.Count >= callsBeforeCorrection + 2);
         if (correction.Length == 0) Assert.Empty(overlay.CurrentSnapshot!.TextItems);
         else Assert.Equal("Translated Corrected action", Assert.Single(overlay.CurrentSnapshot!.TextItems).Text);
     }

@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.IO.MemoryMappedFiles;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using GameTranslator.Application.Capture;
 using GameTranslator.Application.Ocr;
 using GameTranslator.Application.Abstractions;
@@ -21,6 +23,7 @@ public sealed class PaddleOcrTextCandidateDetector : ITextCandidateDetector, IDe
     private readonly JsonSerializerOptions serializerOptions = new(JsonSerializerDefaults.Web);
     private readonly StringBuilder standardError = new();
     private Process? worker;
+    private bool workerSupportsSharedBgra;
     private volatile bool disposed;
     private readonly DetectorTimingLog? timingLog;
     private long nextRequestId;
@@ -85,7 +88,7 @@ public sealed class PaddleOcrTextCandidateDetector : ITextCandidateDetector, IDe
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             // The caller stops immediately. The owner below still drains this exact response
-            // before another request may use the pipe or remove the input bitmap.
+            // before another request may use the pipe or release the input pixels.
             _ = operation.ContinueWith(task => { _ = task.Exception; }, CancellationToken.None,
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default);
@@ -197,7 +200,8 @@ public sealed class PaddleOcrTextCandidateDetector : ITextCandidateDetector, IDe
                 return TextCandidateDetectionResult.Unavailable(DetectorId, unavailableReason);
             }
 
-            if (!string.Equals(request.Frame.PixelFormat, SupportedPixelFormat, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(request.Frame.PixelFormat, SupportedPixelFormat, StringComparison.OrdinalIgnoreCase)
+                || request.Frame.Stride < (long)request.Frame.Width * BytesPerPixel)
             {
                 timing.Outcome = "unsupported-pixels";
                 return TextCandidateDetectionResult.Unavailable(
@@ -248,7 +252,15 @@ public sealed class PaddleOcrTextCandidateDetector : ITextCandidateDetector, IDe
 
             timing.Outcome = "bitmap";
             var bitmapStarted = Stopwatch.GetTimestamp();
-            var inputPath = CreateTemporaryBitmap(request.Frame);
+            var frame = request.Frame;
+            var sharedFrame = workerSupportsSharedBgra
+                ? new PaddleSharedFrame($"GameTranslator-frame-{Guid.NewGuid():N}", frame.Width, frame.Height)
+                : null;
+            using var mapping = sharedFrame is null ? null : MemoryMappedFile.CreateNew(sharedFrame.Name,
+                checked((long)frame.Width * frame.Height * BytesPerPixel));
+            string? inputPath = null;
+            if (mapping is null) inputPath = CreateTemporaryBitmap(frame);
+            else WriteSharedPixels(mapping, frame);
             timing.BitmapMs = Stopwatch.GetElapsedTime(bitmapStarted).TotalMilliseconds;
             try
             {
@@ -267,7 +279,7 @@ public sealed class PaddleOcrTextCandidateDetector : ITextCandidateDetector, IDe
                         preset.Threshold,
                         preset.BoxThreshold,
                         preset.UnclipRatio,
-                        timing.RequestId),
+                        timing.RequestId, sharedFrame),
                     serializerOptions).AsMemory(), exchangeLifetime.Token);
                 await process.StandardInput.FlushAsync(exchangeLifetime.Token);
                 exchangePhase = "response-read";
@@ -306,7 +318,7 @@ public sealed class PaddleOcrTextCandidateDetector : ITextCandidateDetector, IDe
             }
             finally
             {
-                TryDelete(inputPath);
+                if (inputPath is not null) TryDelete(inputPath);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -490,6 +502,7 @@ public sealed class PaddleOcrTextCandidateDetector : ITextCandidateDetector, IDe
             return null;
         }
 
+        workerSupportsSharedBgra = ready.SharedBgra;
         timingLog?.Write(new DetectorTimingEntry { Kind = "worker-ready", RequestId = timing.RequestId, Generation = workerGeneration, Outcome = "ready", Worker = ready.Timing });
         RecordDiagnostic("worker-ready", "ready", timing.RequestId, Stopwatch.GetElapsedTime(startupClock).TotalMilliseconds);
         return process;
@@ -521,6 +534,20 @@ public sealed class PaddleOcrTextCandidateDetector : ITextCandidateDetector, IDe
             }
         }
 
+    }
+
+    private static void WriteSharedPixels(MemoryMappedFile mapping, CapturedFrame frame)
+    {
+        using var stream = mapping.CreateViewStream(0, 0, MemoryMappedFileAccess.Write);
+        var rowBytes = checked(frame.Width * BytesPerPixel);
+        var pixels = frame.PixelData.Span;
+        if (frame.Stride == rowBytes)
+        {
+            stream.Write(pixels[..checked(rowBytes * frame.Height)]);
+            return;
+        }
+        for (var y = 0; y < frame.Height; y++)
+            stream.Write(pixels.Slice(checked(y * frame.Stride), rowBytes));
     }
 
     private string CreateTemporaryBitmap(CapturedFrame frame)
@@ -707,15 +734,20 @@ public sealed class PaddleOcrTextCandidateDetector : ITextCandidateDetector, IDe
     }
 
     private sealed record PaddleWorkerRequest(
-        string InputPath,
+        string? InputPath,
         double Threshold,
         double BoxThreshold,
         double UnclipRatio,
-        long RequestId);
+        long RequestId,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        PaddleSharedFrame? SharedFrame);
+
+    private sealed record PaddleSharedFrame(string Name, int Width, int Height);
 
     private sealed class PaddleWorkerResponse
     {
         public string? Status { get; init; }
+        public bool SharedBgra { get; init; }
 
         public string? Stage { get; init; }
 

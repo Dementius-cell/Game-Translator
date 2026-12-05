@@ -108,7 +108,22 @@ class DirectPaddleTextDetector:
 
         self.startup_timing = {"importsMs": (imports_done-init_started)*1000, "predictorMs": (predictor_done-predictor_started)*1000, "totalMs": (time.perf_counter()-init_started)*1000}
 
-    def detect(self, source_path, threshold, box_threshold, unclip_ratio):
+    def read_shared_bgra(self, frame):
+        from multiprocessing.shared_memory import SharedMemory
+
+        width, height = frame["width"], frame["height"]
+        if width <= 0 or height <= 0:
+            raise FrameDecodeError()
+        block = SharedMemory(name=frame["name"], create=False)
+        try:
+            if width * height * 4 > block.size:
+                raise FrameDecodeError()
+            pixels = self.np.ndarray((height, width, 4), dtype=self.np.uint8, buffer=block.buf)
+            return self.cv2.cvtColor(pixels, self.cv2.COLOR_BGRA2BGR)
+        finally:
+            block.close()
+
+    def detect(self, source, threshold, box_threshold, unclip_ratio):
         started = time.perf_counter()
         threshold = float(threshold)
         box_threshold = float(box_threshold)
@@ -120,7 +135,10 @@ class DirectPaddleTextDetector:
         if not math.isfinite(unclip_ratio) or not 0.0 < unclip_ratio <= 10.0:
             raise ValueError("Detector unclip ratio must be within (0, 10].")
 
-        image = self.cv2.imread(str(source_path), self.cv2.IMREAD_COLOR)
+        if isinstance(source, dict):
+            image = self.read_shared_bgra(source)
+        else:
+            image = self.cv2.imread(str(source), self.cv2.IMREAD_COLOR)
         if image is None:
             raise FrameDecodeError()
 
@@ -202,7 +220,7 @@ def run_worker(timings=False, progress=False):
     except Exception as error:
         write_message({"status": "startup-error", "errorCode": failure_code(error, startup=True)})
         return
-    write_message({"status": "ready", "timing": detector.startup_timing if timings else None})
+    write_message({"status": "ready", "sharedBgra": True, "timing": detector.startup_timing if timings else None})
     for line in sys.stdin:
         request_id = None
         try:
@@ -211,8 +229,10 @@ def run_worker(timings=False, progress=False):
             # JSON does not permit any of them ahead of the opening brace.
             request = json.loads(line.lstrip("\ufeffï»¿п»ї"))
             request_id = request.get("requestId")
-            input_path = Path(request["inputPath"])
-            candidates = detector.detect(input_path, request["threshold"], request["boxThreshold"], request["unclipRatio"])
+            source = request.get("sharedFrame")
+            if source is None:
+                source = Path(request["inputPath"])
+            candidates = detector.detect(source, request["threshold"], request["boxThreshold"], request["unclipRatio"])
             write_message({"status": "ok", "candidates": candidates, "requestId": request_id,
                            "timing": detector.detection_timing if timings else None})
         except Exception as error:

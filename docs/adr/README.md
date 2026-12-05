@@ -2003,6 +2003,8 @@ Status: ACCEPTED
 
 Date: 2026-11-20
 
+Experiment outcome (2026-12-05): The owner rejected the hold after live testing and requested removal from the application. New builds use the immediate revocation rule. The decision below records the original experiment and its rollback procedure.
+
 Issue: #59. Owner explicitly approved the experiment and required rollback. This supersedes only the immediate nonempty-contradiction removal rule for the eligible route below; geometry and freshness decisions remain unchanged.
 
 ## Change request and decision

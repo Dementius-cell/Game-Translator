@@ -1774,7 +1774,7 @@ public sealed partial class TranslationPipelineService
 
         private async Task<LiveTranslationPipelineUpdate> RefreshCoreAsync(CancellationToken cancellationToken)
         {
-            refreshPublishedMenuProgress = false;
+            publishedDuringRefresh = false;
             refreshSequence = checked(refreshSequence + 1);
 
             var cancelledZoneIds = new List<string>();
@@ -1806,7 +1806,7 @@ public sealed partial class TranslationPipelineService
 
             return CreateLiveUpdate(
                 batchResult,
-                overlayChanged || refreshPublishedMenuProgress,
+                overlayChanged || publishedDuringRefresh,
                 cancelledZoneIds);
         }
 
@@ -1932,10 +1932,10 @@ public sealed partial class TranslationPipelineService
             return zoneStates.Values
                 .SelectMany(state => state.CandidateStates.Values)
                 .Any(candidateState =>
-                    candidateState.Failure is null
+                    candidateState.ReportedFailure is null
                         ? candidateState.Result is null
                             || candidateState.Result.Optimization.TranslationSkipped
-                        : IsRetainableBingWebFailure(candidateState.Failure));
+                        : IsRetainableBingWebFailure(candidateState.ReportedFailure));
         }
 
         private void MarkCandidateResultsPublished(DateTimeOffset publishedAt)
@@ -2149,10 +2149,19 @@ public sealed partial class TranslationPipelineService
                         cancellationToken.ThrowIfCancellationRequested();
                         ThrowIfDisposed();
                         hadCaptureFailure = true;
-                        overlayChanged |= InvalidateCandidatesForCaptureLoss(zoneStates[zone.Id], cancelledZoneIds);
+                        var zoneChanged = InvalidateCandidatesForCaptureLoss(zoneStates[zone.Id], cancelledZoneIds);
                         RecordLifecycleEvent(LiveCandidateLifecycleEventKind.CaptureFailed, zoneId: zone.Id,
                             failureStage: exception.Stage, failureExceptionType: exception.InnerException?.GetType().FullName,
                             failureExceptionMessage: exception.Message);
+                        if (zoneChanged && service.overlayService.IsVisible && service.overlayService.IsExcludedFromCapture)
+                        {
+                            // The next zone may block. Remove this zone from the visible snapshot now.
+                            publishedDuringRefresh |= PublishOverlaySnapshotIfReady(CreateBatchResult(), true);
+                        }
+                        else
+                        {
+                            overlayChanged |= zoneChanged;
+                        }
                     }
                 }
 
@@ -2654,7 +2663,7 @@ public sealed partial class TranslationPipelineService
             LiveCandidateCancellationReason cancellationReason,
             bool allowTransientOverlayRetention = false)
         {
-            var hadPublishedResult = candidateState.Result is not null || candidateState.Failure is not null;
+            var hadPublishedResult = candidateState.Result is not null || candidateState.ReportedFailure is not null;
             if (candidateState.Menu is not null)
             {
                 RecordMenuDecision(candidateState, "candidate-removed-" + cancellationReason);
@@ -3215,7 +3224,7 @@ public sealed partial class TranslationPipelineService
                              .ThenBy(candidate => candidate.Region.Candidate.Bounds.Width)
                              .ThenBy(candidate => candidate.Region.Candidate.Bounds.Height))
                 {
-                    yield return new LivePublishedState(candidateState.Result, candidateState.Failure);
+                    yield return new LivePublishedState(candidateState.Result, candidateState.ReportedFailure);
                 }
             }
         }
@@ -3806,6 +3815,8 @@ public sealed partial class TranslationPipelineService
             public TranslationPipelineResult? Result { get; set; }
 
             public DateTimeOffset? ResultPublishedAt { get; set; }
+
+            public TranslationPipelineZoneFailure? ReportedFailure => Menu?.RecognitionFailure ?? Failure;
 
             public TranslationPipelineZoneFailure? Failure { get; set; }
 

@@ -3270,6 +3270,8 @@ public sealed class ProfileManagerViewModelTests
         Assert.Contains("MenuCachedReuse=True", report, StringComparison.Ordinal);
         Assert.Contains("MenuReplacedPending=14", report, StringComparison.Ordinal);
         Assert.Contains("MenuDecision=text-observed", report, StringComparison.Ordinal);
+        Assert.DoesNotContain("MenuPendingContradiction=", report, StringComparison.Ordinal);
+        Assert.DoesNotContain("MenuContradictionRemainingMs=", report, StringComparison.Ordinal);
         Assert.Contains("RegionRefreshReason=local-change", report, StringComparison.Ordinal);
         Assert.Contains("RegionRefreshDetail=cached-no-baseline", report, StringComparison.Ordinal);
         Assert.Contains("RegionBaselineState=no-confirmed-translation", report, StringComparison.Ordinal);

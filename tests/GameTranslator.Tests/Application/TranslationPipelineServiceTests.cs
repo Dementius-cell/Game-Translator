@@ -6259,6 +6259,7 @@ public sealed partial class TranslationPipelineServiceTests
     private sealed class FakeCaptureFrameSource : IRecentCaptureFrameSource
     {
         public Task? CaptureGate { get; set; }
+        public Func<CaptureRegion, Task?>? CaptureGateForRegion { get; init; }
         public TimeProvider Clock { get; set; } = TimeProvider.System;
         public TimeSpan? SourceTimestampOverride { get; set; }
         public TimeSpan SourceAge { get; init; }
@@ -6285,7 +6286,7 @@ public sealed partial class TranslationPipelineServiceTests
         public Task<CapturedFrame> CaptureAsync(CaptureRegion region, CancellationToken cancellationToken = default)
         {
             var frame = CaptureCore(region, cancellationToken);
-            return CaptureGate is { } gate ? DeliverAfterGate(frame, gate) : frame;
+            return (CaptureGateForRegion?.Invoke(region) ?? CaptureGate) is { } gate ? DeliverAfterGate(frame, gate) : frame;
         }
 
         private static async Task<CapturedFrame> DeliverAfterGate(Task<CapturedFrame> frame, Task gate)

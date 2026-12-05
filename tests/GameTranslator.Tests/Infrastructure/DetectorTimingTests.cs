@@ -1,4 +1,5 @@
 using System.IO;
+using System.IO.MemoryMappedFiles;
 using System.Text.Json;
 using GameTranslator.Application.Capture;
 using GameTranslator.Application.Ocr;
@@ -275,37 +276,75 @@ public sealed class DetectorTimingTests
     private static DetectorTimingEntry[] Entries(string text) => text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => JsonSerializer.Deserialize<DetectorTimingEntry>(line)!).ToArray();
 
     [Fact]
-    public async Task Detector_CancelledResponseIsDrainedBeforeNextRequestAndBitmapSurvives()
+    public async Task Detector_RejectsBgraRowsShorterThanTheirPixelWidth()
     {
         var directory = NewDirectory();
-        using var detector = CreateDetector(directory, """
-            [Console]::WriteLine('{"status":"ready"}')
+        using var detector = CreateDetector(directory, "throw 'Worker should not start'");
+        var frame = new CapturedFrame(new(0, 0, 3, 2), 3, 2, 11, "Bgra32", new byte[22], DateTimeOffset.UtcNow);
+        var request = new TextCandidateDetectionRequest(frame, "eng",
+            GameTranslator.Domain.Profiles.OcrOrientationMode.Horizontal, OcrLayoutMode.Menu);
+
+        var result = await detector.DetectAsync(request);
+        Assert.Equal(TextCandidateDetectorAvailability.Unavailable, result.Availability);
+        detector.Dispose();
+        await detector.TimingDiagnosticsCompletion.WaitAsync(TimeSpan.FromSeconds(5));
+        var entries = Entries(File.ReadAllText(Assert.Single(Directory.GetFiles(Path.Combine(directory, "logs")))));
+        Assert.Equal("unsupported-pixels", Assert.Single(entries).Outcome);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Detector_CancelledResponseIsDrainedBeforeReleasingFrame(bool sharedBgra)
+    {
+        var directory = NewDirectory();
+        var pixels = Enumerable.Range(0, 32).Select(i => (byte)i).ToArray();
+        var expected = Convert.ToBase64String([.. pixels[..12], .. pixels[16..28]]);
+        var frame = new CapturedFrame(new(0, 0, 3, 2), 3, 2, 16, "Bgra32", pixels, DateTimeOffset.UtcNow);
+        var request = new TextCandidateDetectionRequest(frame, "eng",
+            GameTranslator.Domain.Profiles.OcrOrientationMode.Horizontal, OcrLayoutMode.Menu);
+        var ready = sharedBgra ? """{"status":"ready","sharedBgra":true}""" : """{"status":"ready"}""";
+        using var detector = CreateDetector(directory, $$"""
+            [Console]::WriteLine('{{ready}}')
             while ($line = [Console]::ReadLine()) {
                 $request = $line | ConvertFrom-Json
                 if ($request.requestId -eq 1) {
-                    [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'received'), $request.inputPath)
+                    $name = if ($request.sharedFrame) { $request.sharedFrame.name } else { $request.inputPath }
+                    [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'received'), $name)
                     while (!(Test-Path (Join-Path $PSScriptRoot 'release'))) { Start-Sleep -Milliseconds 10 }
-                    if (!(Test-Path $request.inputPath)) { exit 1 }
+                    if ($request.sharedFrame) {
+                        if ($request.inputPath -or $request.sharedFrame.width -ne 3 -or $request.sharedFrame.height -ne 2) { exit 1 }
+                        $map = [IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting($name)
+                        $view = $map.CreateViewStream(0,24)
+                        $bytes = [byte[]]::new(24)
+                        $count = $view.Read($bytes,0,24)
+                        $view.Dispose()
+                        $map.Dispose()
+                        if ($count -ne 24 -or [Convert]::ToBase64String($bytes) -ne '{{expected}}') { exit 1 }
+                    } elseif (!(Test-Path $request.inputPath)) { exit 1 }
                 }
                 [Console]::WriteLine('{"status":"ok","requestId":' + $request.requestId + ',"candidates":[{"x":' + $request.requestId + ',"y":0,"width":4,"height":4,"confidence":0.9}]}')
             }
             """);
         using var cancellation = new CancellationTokenSource();
-        var first = detector.DetectAsync(Request(), cancellation.Token);
+        var first = detector.DetectAsync(request, cancellation.Token);
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var signal = Path.Combine(directory, "received");
         while (!File.Exists(signal)) await Task.Delay(10, deadline.Token);
-        var bitmap = File.ReadAllText(signal);
+        var name = File.ReadAllText(signal);
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(TimeSpan.FromMilliseconds(500)));
-        Assert.True(File.Exists(bitmap));
+        if (!sharedBgra) Assert.True(File.Exists(name));
         var second = detector.DetectAsync(Request());
         Assert.False(second.IsCompleted);
         File.WriteAllText(Path.Combine(directory, "release"), "ready");
         var result = await second.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(TextCandidateDetectorAvailability.Available, result.Availability);
         Assert.Equal(2, Assert.Single(result.Candidates).Bounds.X);
-        Assert.False(File.Exists(bitmap));
+        if (sharedBgra)
+            Assert.Throws<FileNotFoundException>(() => MemoryMappedFile.OpenExisting(name).Dispose());
+        else
+            Assert.False(File.Exists(name));
         detector.Dispose();
         await detector.TimingDiagnosticsCompletion.WaitAsync(TimeSpan.FromSeconds(5));
         var entries = Entries(File.ReadAllText(Assert.Single(Directory.GetFiles(Path.Combine(directory, "logs")))));

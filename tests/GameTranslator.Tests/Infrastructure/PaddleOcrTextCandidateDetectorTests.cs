@@ -117,7 +117,7 @@ public sealed class PaddleOcrTextCandidateDetectorTests
             "Ocr",
             "paddle_text_detector_worker.py"));
 
-        Assert.Contains("detector.detect(input_path, request[\"threshold\"], request[\"boxThreshold\"], request[\"unclipRatio\"])", source, StringComparison.Ordinal);
+        Assert.Contains("detector.detect(source, request[\"threshold\"], request[\"boxThreshold\"], request[\"unclipRatio\"])", source, StringComparison.Ordinal);
         Assert.Contains("self.postprocess([output], image_shapes, threshold, box_threshold, unclip_ratio)", source, StringComparison.Ordinal);
     }
 

@@ -19,7 +19,10 @@ $checksum = Join-Path $container 'SHA256SUMS.txt'
 $buildManifest = Join-Path $container 'mini-portable-build.json'
 $maxPortableBytes = 500000000L
 $catalogPath = Join-Path $repository 'src\GameTranslator.Infrastructure\Ocr\portable-gpu-artifacts.json'
-$catalog = Get-Content -LiteralPath $catalogPath -Raw | ConvertFrom-Json
+$catalogText = (Get-Content -LiteralPath $catalogPath -Raw).Replace([string][char]13 + [char]10, [string][char]10)
+$catalogHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData(
+    [Text.Encoding]::UTF8.GetBytes($catalogText))).ToLowerInvariant()
+$catalog = $catalogText | ConvertFrom-Json
 $bootstrapDirectory = Join-Path $app 'ocr-bootstrap'
 $bootstrapArtifacts = @($catalog.python) + @($catalog.wheels | Where-Object {
     $_.bytes -lt 100000000 -and $_.file -notlike 'nvidia_*'
@@ -106,7 +109,7 @@ if ($VerifyOnly) {
     if ($manifest.archive.sha256 -cne $hash -or $manifest.archive.file -cne "$ReleaseName.zip" -or
         $manifest.archive.bytes -ne (Get-Item -LiteralPath $archive).Length -or
         $manifest.archive.unpackedBytes -ne $unpackedBytes -or
-        $manifest.componentCatalogSha256 -ne (Get-FileHash -LiteralPath $catalogPath -Algorithm SHA256).Hash) {
+        $manifest.componentCatalogSha256 -ne $catalogHash) {
         throw 'Build manifest does not match the ZIP or the current component catalog.'
     }
     if ($RequireCleanSource) {
@@ -262,7 +265,7 @@ Set-Content -LiteralPath $checksum -Value "$hash  $ReleaseName.zip" -Encoding as
     hasTrackedChanges = $source.HasTrackedChanges -or $sourceAfterBuild.HasTrackedChanges
     dotnetSdk = $sdkVersion
     runtimeIdentifier = 'win-x64'
-    componentCatalogSha256 = (Get-FileHash -LiteralPath $catalogPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    componentCatalogSha256 = $catalogHash
     bundledOcrFiles = $bootstrapArtifacts.Count
     archive = @{
         file = "$ReleaseName.zip"

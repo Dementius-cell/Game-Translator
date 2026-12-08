@@ -4,7 +4,9 @@ param(
     [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9._-]{0,80}$')]
     [string]$ReleaseName = 'GameTranslator-portable-win-x64',
     [string]$ReleaseRoot = (Join-Path $PSScriptRoot '..\artifacts\releases\portable'),
-    [string]$BootstrapSourceDirectory
+    [string]$BootstrapSourceDirectory,
+    [switch]$RequireCleanSource,
+    [switch]$VerifyOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -13,6 +15,115 @@ $ReleaseRoot = [IO.Path]::GetFullPath($ReleaseRoot)
 $container = Join-Path $ReleaseRoot $ReleaseName
 $app = Join-Path $container 'GameTranslator'
 $archive = Join-Path $container "$ReleaseName.zip"
+$checksum = Join-Path $container 'SHA256SUMS.txt'
+$buildManifest = Join-Path $container 'mini-portable-build.json'
+$maxPortableBytes = 500000000L
+$catalogPath = Join-Path $repository 'src\GameTranslator.Infrastructure\Ocr\portable-gpu-artifacts.json'
+$catalog = Get-Content -LiteralPath $catalogPath -Raw | ConvertFrom-Json
+$bootstrapDirectory = Join-Path $app 'ocr-bootstrap'
+$bootstrapArtifacts = @($catalog.python) + @($catalog.wheels | Where-Object {
+    $_.bytes -lt 100000000 -and $_.file -notlike 'nvidia_*'
+}) + @($catalog.model)
+
+$requiredArchiveFiles = @(
+    'GameTranslator.UI.exe', 'GameTranslator.UI.runtimeconfig.json',
+    'GameTranslator.Infrastructure.dll', 'coreclr.dll', 'PresentationFramework.dll',
+    'e_sqlite3.dll', 'TesseractOCR.dll', 'x64/leptonica-1.85.0.dll', 'x64/tesseract55.dll',
+    'candidate-detector/paddle_text_detector_worker.py', 'portable-components.enabled',
+    'START-HERE.txt', 'COMPONENTS.txt', 'Apache-2.0.txt',
+    'licenses/dotnet/Microsoft.NETCore.App/LICENSE.TXT',
+    'licenses/dotnet/Microsoft.NETCore.App/THIRD-PARTY-NOTICES.TXT',
+    'licenses/dotnet/Microsoft.WindowsDesktop.App/LICENSE'
+)
+
+function Test-MiniPortableArchive {
+    param([Parameter(Mandatory)] [string] $ArchivePath)
+    $archiveFile = Get-Item -LiteralPath $ArchivePath
+    if ($archiveFile.Length -gt $maxPortableBytes) {
+        throw 'The portable ZIP exceeds the 500 MB budget.'
+    }
+
+    $zip = [IO.Compression.ZipFile]::OpenRead($archiveFile.FullName)
+    try {
+        $files = [Collections.Generic.Dictionary[string, IO.Compression.ZipArchiveEntry]]::new([StringComparer]::OrdinalIgnoreCase)
+        [long] $unpackedBytes = 0
+        foreach ($entry in $zip.Entries) {
+            $name = $entry.FullName
+            if ($name -notmatch '^GameTranslator/' -or $name -match '[\\:]|(^|/)\.\.(/|$)') {
+                throw "Unexpected ZIP entry '$name'."
+            }
+            if (!$entry.Name) { continue }
+            if ($name -match '(^|/)(Profiles|State|Cache|Reports|Diagnostics|tessdata|components|logs)(/|$)' -or
+                $name -match '\.(traineddata|mp4|etl|log)$' -or
+                ($name -notlike 'GameTranslator/ocr-bootstrap/*' -and
+                    $name -match '\.(whl|pdiparams)$|/python\.exe$')) {
+                throw "Unexpected private or downloaded file '$name'."
+            }
+            if (!$files.TryAdd($name, $entry)) { throw "Duplicate ZIP entry '$name'." }
+            $unpackedBytes += $entry.Length
+            if ($unpackedBytes -gt $maxPortableBytes) {
+                throw 'The unpacked portable build exceeds the 500 MB budget.'
+            }
+        }
+
+        foreach ($file in $requiredArchiveFiles) {
+            if (!$files.ContainsKey("GameTranslator/$file")) { throw "ZIP is missing '$file'." }
+        }
+
+        $bundled = @($files.Keys | Where-Object { $_ -like 'GameTranslator/ocr-bootstrap/*' })
+        if ($bundled.Count -ne $bootstrapArtifacts.Count) { throw 'Unexpected OCR bootstrap inventory.' }
+        foreach ($artifact in $bootstrapArtifacts) {
+            $entry = $null
+            if (!$files.TryGetValue("GameTranslator/ocr-bootstrap/$($artifact.file)", [ref]$entry) -or
+                $entry.Length -ne $artifact.bytes) {
+                throw "Incorrect or missing bootstrap artifact '$($artifact.file)'."
+            }
+            $stream = $entry.Open()
+            try { $hash = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash }
+            finally { $stream.Dispose() }
+            if ($hash -ne $artifact.sha256) { throw "SHA-256 mismatch for '$($artifact.file)'." }
+        }
+        return $unpackedBytes
+    }
+    finally { $zip.Dispose() }
+}
+
+function Get-MiniPortableSource {
+    $commit = & git -C $repository rev-parse --verify HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the source commit.' }
+    $changes = & git -C $repository status --porcelain --untracked-files=no
+    if ($LASTEXITCODE -ne 0) { throw 'Could not check the source tree.' }
+    [pscustomobject]@{ Commit = $commit; HasTrackedChanges = [bool]$changes }
+}
+
+if ($VerifyOnly) {
+    $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ((Get-Content -LiteralPath $checksum -Raw).Trim() -cne "$hash  $ReleaseName.zip") {
+        throw 'ZIP SHA-256 does not match SHA256SUMS.txt.'
+    }
+    $unpackedBytes = Test-MiniPortableArchive -ArchivePath $archive
+    $manifest = Get-Content -LiteralPath $buildManifest -Raw | ConvertFrom-Json
+    if ($manifest.archive.sha256 -cne $hash -or $manifest.archive.file -cne "$ReleaseName.zip" -or
+        $manifest.archive.bytes -ne (Get-Item -LiteralPath $archive).Length -or
+        $manifest.archive.unpackedBytes -ne $unpackedBytes -or
+        $manifest.componentCatalogSha256 -ne (Get-FileHash -LiteralPath $catalogPath -Algorithm SHA256).Hash) {
+        throw 'Build manifest does not match the ZIP or the current component catalog.'
+    }
+    if ($RequireCleanSource) {
+        $source = Get-MiniPortableSource
+        if ($source.HasTrackedChanges -or $manifest.hasTrackedChanges -ne $false -or
+            $manifest.sourceCommit -cne $source.Commit) {
+            throw 'The archive must come from the current clean source commit.'
+        }
+    }
+    Write-Host "Verified Mini Portable ZIP at $archive"
+    return
+}
+
+$source = Get-MiniPortableSource
+if ($RequireCleanSource -and $source.HasTrackedChanges) {
+    throw 'Commit tracked changes before building a release archive.'
+}
 if (Test-Path -LiteralPath $container) {
     throw "Output already exists at '$container'. Specify a different release name."
 }
@@ -44,13 +155,7 @@ $blocked = @(Get-ChildItem -LiteralPath $app -File -Recurse |
     Where-Object { $_.Extension -in '.traineddata', '.whl', '.pdiparams' -or $_.Name -eq 'python.exe' })
 if ($blocked.Count) { throw 'The portable publish unexpectedly contains downloadable OCR artifacts.' }
 
-$catalogPath = Join-Path $repository 'src\GameTranslator.Infrastructure\Ocr\portable-gpu-artifacts.json'
-$catalog = Get-Content -LiteralPath $catalogPath -Raw | ConvertFrom-Json
-$bootstrapDirectory = Join-Path $app 'ocr-bootstrap'
 New-Item -ItemType Directory -Path $bootstrapDirectory | Out-Null
-$bootstrapArtifacts = @($catalog.python) + @($catalog.wheels | Where-Object {
-    $_.bytes -lt 100000000 -and $_.file -notlike 'nvidia_*'
-}) + @($catalog.model)
 if ($BootstrapSourceDirectory) {
     $BootstrapSourceDirectory = (Resolve-Path -LiteralPath $BootstrapSourceDirectory).Path
 }
@@ -136,16 +241,34 @@ The .NET desktop runtime license and applicable notices are in licenses\dotnet.
 Visual C++ and the NVIDIA SDK components are delivered separately from their published sources.
 "@ | Set-Content -LiteralPath (Join-Path $app 'COMPONENTS.txt') -Encoding UTF8
 
-$maxPortableBytes = 500000000L
 $unpackedBytes = (Get-ChildItem -LiteralPath $app -File -Recurse | Measure-Object -Property Length -Sum).Sum
 if ($unpackedBytes -gt $maxPortableBytes) {
     throw "The unpacked portable build exceeds the 500 MB budget ($unpackedBytes bytes)."
 }
 
 Compress-Archive -LiteralPath $app -DestinationPath $archive -CompressionLevel Optimal
-if ((Get-Item -LiteralPath $archive).Length -gt $maxPortableBytes) {
-    throw "The portable ZIP exceeds the 500 MB budget."
+$unpackedBytes = Test-MiniPortableArchive -ArchivePath $archive
+$sourceAfterBuild = Get-MiniPortableSource
+if ($source.Commit -ne $sourceAfterBuild.Commit -or ($RequireCleanSource -and $sourceAfterBuild.HasTrackedChanges)) {
+    throw 'The source tree changed during the release build.'
 }
+$sdkVersion = & dotnet --version
+if ($LASTEXITCODE -ne 0) { throw 'Could not read the .NET SDK version.' }
+
 $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-Set-Content -LiteralPath (Join-Path $container 'SHA256SUMS.txt') -Value "$hash  $ReleaseName.zip" -Encoding ascii
+Set-Content -LiteralPath $checksum -Value "$hash  $ReleaseName.zip" -Encoding ascii
+[ordered]@{
+    sourceCommit = $source.Commit
+    hasTrackedChanges = $source.HasTrackedChanges -or $sourceAfterBuild.HasTrackedChanges
+    dotnetSdk = $sdkVersion
+    runtimeIdentifier = 'win-x64'
+    componentCatalogSha256 = (Get-FileHash -LiteralPath $catalogPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    bundledOcrFiles = $bootstrapArtifacts.Count
+    archive = @{
+        file = "$ReleaseName.zip"
+        bytes = (Get-Item -LiteralPath $archive).Length
+        unpackedBytes = $unpackedBytes
+        sha256 = $hash
+    }
+} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $buildManifest -Encoding UTF8
 Write-Host "Portable ZIP created at $archive"

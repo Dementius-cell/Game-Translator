@@ -1,0 +1,48 @@
+name: Build Mini Portable
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_name:
+        description: File name without the .zip extension
+        required: true
+        default: GameTranslator-Mini-Portable-win-x64
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      MINI_PORTABLE_RELEASE_NAME: ${{ inputs.release_name }}
+
+    steps:
+      - name: Checkout the selected commit
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Build and verify the Mini Portable ZIP
+        shell: pwsh
+        run: |
+          ./tools/build-portable-components-release.ps1 -ReleaseName $env:MINI_PORTABLE_RELEASE_NAME -RequireCleanSource
+          ./tools/build-portable-components-release.ps1 -ReleaseName $env:MINI_PORTABLE_RELEASE_NAME -RequireCleanSource -VerifyOnly
+
+      - name: Upload the ZIP, checksum, and build manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: mini-portable-${{ github.run_number }}-${{ github.run_attempt }}
+          path: |
+            artifacts/releases/portable/${{ env.MINI_PORTABLE_RELEASE_NAME }}/${{ env.MINI_PORTABLE_RELEASE_NAME }}.zip
+            artifacts/releases/portable/${{ env.MINI_PORTABLE_RELEASE_NAME }}/SHA256SUMS.txt
+            artifacts/releases/portable/${{ env.MINI_PORTABLE_RELEASE_NAME }}/mini-portable-build.json
+          if-no-files-found: error
+          compression-level: 0

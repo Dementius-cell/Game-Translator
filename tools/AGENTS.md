@@ -5,7 +5,7 @@ These instructions apply to `tools/**`, including its standalone benchmark proje
 ## Purpose and Ownership
 
 - Reproducible bootstrap and verification of the packaged Paddle runtime, detector model and locked Tesseract packs.
-- Local package build, integrity verification, finalization and archive scripts. The compact Windows ZIP is built by `build-portable-components-release.ps1` and uses the pinned component catalog at runtime. It bundles verified bootstrap files that fit the 500 MB budget and leaves NVIDIA packages, large GPU artifacts and Tesseract language data for on-demand delivery.
+- Local package build, integrity verification, finalization and archive scripts. The compact Windows ZIP is built by `build-portable-components-release.ps1` and uses the pinned component catalog at runtime. It bundles verified bootstrap files that fit the 500 MB budget and leaves NVIDIA packages, large GPU artifacts and Tesseract language data for on-demand delivery. Use the same script and `-RequireCleanSource` for GitHub Actions and local release builds. The [Mini Portable build guide](../docs/testing/mini-portable-release.md) defines the ZIP, checksum and source manifest used for publication.
 - Documentation and language-data checks.
 - Publication index path guard and read-only live diagnostic summaries. Summaries emit allowlisted numeric aggregates only; never copy report text, paths or IDs into output. Treat multiple files as snapshots, not necessarily independent sessions.
 - The standalone `ComicGeometryCandidateDetectorBenchmark` and its runner. Benchmark results are evidence, not production policy or an additional product module.

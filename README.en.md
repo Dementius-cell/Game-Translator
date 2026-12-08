@@ -35,6 +35,8 @@ Development takes place on `main`. Published binary releases may lag behind the 
 - **Reduce false text detections** on icons, decorative interface elements and textured backgrounds while preserving short lines, digits and punctuation.
 - **Reduce CPU, GPU and memory use** during long translation sessions while keeping the overlay responsive when dialogue changes or a new page appears.
 
+The [Mini Portable build guide](docs/testing/mini-portable-release.md) covers local builds, GitHub Actions, and the release ZIP layout.
+
 <details>
 <summary><strong>Build from source with the Paddle GPU detector</strong></summary>
 

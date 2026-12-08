@@ -1,4 +1,5 @@
 using System.Windows.Threading;
+using System.IO;
 using System.Globalization;
 using GameTranslator.Application.Ocr;
 using GameTranslator.UI.Commands;
@@ -10,19 +11,29 @@ public sealed class DetectorStatusViewModel : ObservableObject, IDisposable
 {
     private readonly IDetectorRuntime runtime;
     private readonly DispatcherTimer timer;
+    private readonly bool portable;
     private DetectorRuntimeStatus status = new(DetectorRuntimeState.NotStarted);
     private bool disposed;
 
     public DetectorStatusViewModel(IDetectorRuntime runtime)
+        : this(runtime, File.Exists(Path.Combine(AppContext.BaseDirectory, "portable-components.enabled")))
+    {
+    }
+
+    public DetectorStatusViewModel(IDetectorRuntime runtime, bool portable)
     {
         this.runtime = runtime;
+        this.portable = portable;
         RetryCommand = new RelayCommand(() => { _ = runtime.InitializeAsync(retry: true); Refresh(); }, () => CanRetry);
         timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         timer.Tick += OnTick;
     }
 
     public RelayCommand RetryCommand { get; }
-    public bool CanRetry => status.State == DetectorRuntimeState.Unavailable;
+    public bool NeedsPortableComponents => portable && status is
+        { State: DetectorRuntimeState.Unavailable, Failure: DetectorRuntimeFailure.RuntimeMissing };
+
+    public bool CanRetry => status.State == DetectorRuntimeState.Unavailable && !NeedsPortableComponents;
     public bool IsPreparing => status.State == DetectorRuntimeState.Initializing;
     public bool IsReady => status.State == DetectorRuntimeState.Ready;
     public string Message => string.Format(CultureInfo.CurrentCulture, UiText.Get(status.State switch
@@ -32,6 +43,7 @@ public sealed class DetectorStatusViewModel : ObservableObject, IDisposable
         DetectorRuntimeState.Initializing when status.Stage == DetectorRuntimeStage.LoadingModel => "OcrRuntimeLoadingModel",
         DetectorRuntimeState.Initializing => "OcrRuntimeStarting",
         DetectorRuntimeState.Unavailable when status.Failure == DetectorRuntimeFailure.CudaUnavailable => "OcrRuntimeCudaUnavailable",
+        DetectorRuntimeState.Unavailable when NeedsPortableComponents => "PortableOcrSetupRequired",
         DetectorRuntimeState.Unavailable when status.Failure == DetectorRuntimeFailure.RuntimeMissing => "OcrRuntimeMissing",
         DetectorRuntimeState.Unavailable => "OcrRuntimeFailed",
         _ => "OcrRuntimeNotStarted",
@@ -54,6 +66,7 @@ public sealed class DetectorStatusViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsPreparing));
         OnPropertyChanged(nameof(IsReady));
         OnPropertyChanged(nameof(CanRetry));
+        OnPropertyChanged(nameof(NeedsPortableComponents));
         RetryCommand.RaiseCanExecuteChanged();
     }
 

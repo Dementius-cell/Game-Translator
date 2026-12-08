@@ -1,7 +1,9 @@
+using System.Security.Cryptography;
 using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.IO;
+using GameTranslator.Application.Ocr;
 using GameTranslator.Domain.Profiles;
 using GameTranslator.Infrastructure.Ocr;
 
@@ -67,7 +69,7 @@ public sealed class OcrLanguagePackServiceTests
         using var workspace = new TemporaryDirectory();
         var modelBytes = Encoding.UTF8.GetBytes("fake traineddata");
         var handler = new StaticHttpMessageHandler(modelBytes);
-        var service = new OcrLanguagePackService(new HttpClient(handler), workspace.Path);
+        var service = CreateInstallService(handler, workspace.Path, "jpn_vert", modelBytes);
 
         var result = await service.InstallAsync(
             OcrSettings.TesseractEngineId,
@@ -88,7 +90,7 @@ public sealed class OcrLanguagePackServiceTests
         using var workspace = new TemporaryDirectory();
         var modelBytes = Encoding.UTF8.GetBytes("fake Thai traineddata");
         var handler = new StaticHttpMessageHandler(modelBytes);
-        var service = new OcrLanguagePackService(new HttpClient(handler), workspace.Path);
+        var service = CreateInstallService(handler, workspace.Path, "tha", modelBytes);
 
         var result = await service.InstallAsync(
             OcrSettings.TesseractEngineId,
@@ -109,7 +111,7 @@ public sealed class OcrLanguagePackServiceTests
         using var workspace = new TemporaryDirectory();
         var modelBytes = Encoding.UTF8.GetBytes("fake traineddata");
         var handler = new StaticHttpMessageHandler(modelBytes);
-        var service = new OcrLanguagePackService(new HttpClient(handler), workspace.Path);
+        var service = CreateInstallService(handler, workspace.Path, "aze_cyrl", modelBytes);
 
         var result = await service.InstallAsync(
             OcrSettings.TesseractEngineId,
@@ -122,13 +124,60 @@ public sealed class OcrLanguagePackServiceTests
         Assert.EndsWith("/aze_cyrl.traineddata", request.RequestUri?.AbsoluteUri, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InstallAsync_WhenPrimaryIsCorrupt_TriesMirrorAndNeverInstallsUncheckedBytes(bool validMirror)
+    {
+        using var workspace = new TemporaryDirectory();
+        var expected = Encoding.UTF8.GetBytes("good traineddata");
+        var bad = Encoding.UTF8.GetBytes("fake traineddata");
+        var handler = new StaticHttpMessageHandler(bad, validMirror ? expected : bad);
+        var service = CreateInstallService(handler, workspace.Path, "eng", expected);
+
+        var progress = new RecordedProgress();
+        var result = await service.InstallAsync(OcrSettings.TesseractEngineId, "en", OcrOrientationMode.Horizontal, progress);
+
+        Assert.Equal(validMirror, result.Succeeded);
+        Assert.Equal(2, progress.Reports.Count(item => item.DownloadedBytes == 0));
+        Assert.All(progress.Reports, item => Assert.Equal(expected.Length, item.TotalBytes));
+        if (validMirror)
+            Assert.Equal(OcrComponentStage.Installing, progress.Reports[^1].Stage);
+        else
+            Assert.All(progress.Reports, item => Assert.Equal(OcrComponentStage.Downloading, item.Stage));
+        Assert.Equal(["primary.invalid", "mirror.invalid"], handler.Requests.Select(request => request.RequestUri!.Host));
+        var target = Path.Combine(workspace.Path, "eng.traineddata");
+        if (validMirror)
+            Assert.Equal(expected, File.ReadAllBytes(target));
+        else
+            Assert.Empty(Directory.GetFiles(workspace.Path));
+    }
+
+    private static OcrLanguagePackService CreateInstallService(
+        HttpMessageHandler handler, string directory, string code, byte[] modelBytes)
+    {
+        var file = code + ".traineddata";
+        var artifact = new PortableArtifact(file, modelBytes.Length, Convert.ToHexString(SHA256.HashData(modelBytes)),
+            [new Uri($"https://primary.invalid/{file}"), new Uri($"https://mirror.invalid/{file}")]);
+        return new OcrLanguagePackService(new HttpClient(handler), directory,
+            new Dictionary<string, PortableArtifact> { [code] = artifact });
+    }
+
+    private sealed class RecordedProgress : IProgress<OcrComponentProgress>
+    {
+        public List<OcrComponentProgress> Reports { get; } = new();
+        public void Report(OcrComponentProgress item) => Reports.Add(item);
+    }
+
     private sealed class StaticHttpMessageHandler : HttpMessageHandler
     {
         private readonly byte[] responseBody;
+        private readonly byte[]? mirrorBody;
 
-        public StaticHttpMessageHandler(byte[] responseBody)
+        public StaticHttpMessageHandler(byte[] responseBody, byte[]? mirrorBody = null)
         {
             this.responseBody = responseBody;
+            this.mirrorBody = mirrorBody;
         }
 
         public List<HttpRequestMessage> Requests { get; } = new();
@@ -141,7 +190,7 @@ public sealed class OcrLanguagePackServiceTests
 
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new ByteArrayContent(responseBody),
+                Content = new ByteArrayContent(Requests.Count == 1 ? responseBody : mirrorBody ?? responseBody),
                 RequestMessage = request,
             });
         }

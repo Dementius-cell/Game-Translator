@@ -1,6 +1,18 @@
 # Menu r15 source status
 
-Updated: 2026-12-05 (Europe/Moscow). Delivery: [issue #59](https://github.com/Dementius-cell/Game-Translator/issues/59); release gates: [#30](https://github.com/Dementius-cell/Game-Translator/issues/30). **Overlay stability is unresolved.** This is a development status, not release acceptance.
+Updated: 2026-12-07 (Europe/Moscow). Delivery: [issue #59](https://github.com/Dementius-cell/Game-Translator/issues/59); release gates: [#30](https://github.com/Dementius-cell/Game-Translator/issues/30). **Overlay stability is unresolved.** This is a development status, not release acceptance.
+
+## December 7 distribution planning baseline
+
+Published source is at `aea3c15`. The owner checked a separate local test build. The rejected 750 ms hold is removed from source. Issue #59 remains open. A separate pre-navigation disappearance lasted 1.44 seconds after a proposed association. Its exact detector input is unavailable, so the cause remains unverified.
+
+Preparation for a smaller GitHub distribution starts from the same source baseline. The measured local test build occupies 5,042 MiB unpacked. The detector directory accounts for 4,849 MiB and the seven bundled Tesseract data files for 16 MiB.
+
+The agreed GitHub distribution is a portable Windows x64 ZIP. On first run, the app checks the environment and opens an interactive component menu. Users confirm which OCR components and languages to download after seeing download size and required free space. The app resolves portable paths relative to its executable and can use a separate user-selected component folder. A missing component folder or language is reported in the menu. Local package import is out of scope. First-time component installation and translation require network access. The app can open its interface and settings without a connection. Delivery checks target Russia, the EU and North America. Primary and reserve sources must deliver the same pinned bytes.
+
+Windows OCR is an explicitly selected emergency mode. Its acceptance requires a portable smoke test on Windows without NVIDIA. If the system requires package registration, the portable app reports that the mode is unavailable on that system. GitHub issue #30 still records the previous offline installation requirement and needs to be aligned with the agreed distribution before release acceptance.
+
+The local portable implementation uses a self-contained Windows x64 app and downloads OCR artifacts on demand. The package builder is `tools/build-portable-components-release.ps1`. Its ZIP and checksum are generated build outputs. The embedded catalog pins Python, all GPU wheels, the detector model and the available Tesseract models. GPU installation stages the runtime and checks detector startup before activation. Live game acceptance, the Windows OCR check on a clean Windows host without NVIDIA, and availability from the three target regions remain open.
 
 ## Current source and installed behavior
 

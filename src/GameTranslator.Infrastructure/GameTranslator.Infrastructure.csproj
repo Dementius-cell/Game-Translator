@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.17" />
@@ -15,6 +15,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Ocr\portable-*-artifacts.json" />
     <Content Include="Ocr\paddle_text_detector_worker.py">
       <Link>candidate-detector\paddle_text_detector_worker.py</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

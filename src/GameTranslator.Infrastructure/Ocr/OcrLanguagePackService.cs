@@ -8,9 +8,13 @@ namespace GameTranslator.Infrastructure.Ocr;
 public sealed class OcrLanguagePackService : IOcrLanguagePackService
 {
     private static readonly Uri WindowsLanguageSettingsUri = new("ms-settings:regionlanguage");
-    private static readonly Uri TesseractFastDataBaseUri = new("https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/");
+    private static readonly Uri TesseractFastDataBaseUri = new("https://github.com/tesseract-ocr/tessdata_fast");
+    private static readonly IReadOnlyDictionary<string, PortableArtifact> Catalog =
+        PortableComponentCatalog.Read<PortableArtifact[]>("portable-tesseract-artifacts.json")
+            .ToDictionary(item => Path.GetFileNameWithoutExtension(item.File), StringComparer.Ordinal);
 
-    private readonly HttpClient httpClient;
+    private readonly PortableArtifactDownloader downloader;
+    private readonly IReadOnlyDictionary<string, PortableArtifact> artifacts;
     private readonly string tessdataPath;
 
     public OcrLanguagePackService(HttpClient httpClient)
@@ -19,8 +23,14 @@ public sealed class OcrLanguagePackService : IOcrLanguagePackService
     }
 
     public OcrLanguagePackService(HttpClient httpClient, string tessdataPath)
+        : this(httpClient, tessdataPath, Catalog)
     {
-        this.httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
+    }
+
+    internal OcrLanguagePackService(HttpClient httpClient, string tessdataPath, IReadOnlyDictionary<string, PortableArtifact> artifacts)
+    {
+        downloader = new(httpClient ?? throw new ArgumentNullException(nameof(httpClient)));
+        this.artifacts = artifacts;
         this.tessdataPath = string.IsNullOrWhiteSpace(tessdataPath)
             ? Path.Combine(AppContext.BaseDirectory, "tessdata")
             : tessdataPath.Trim();
@@ -55,11 +65,14 @@ public sealed class OcrLanguagePackService : IOcrLanguagePackService
             $"OCR engine '{engineId}' is not supported for language pack management."));
     }
 
+    public Task<OcrLanguagePackInstallResult> InstallAsync(
+        string engineId, string languageTag, OcrOrientationMode orientationMode,
+        CancellationToken cancellationToken = default) =>
+        InstallAsync(engineId, languageTag, orientationMode, progress: null, cancellationToken: cancellationToken);
+
     public async Task<OcrLanguagePackInstallResult> InstallAsync(
-        string engineId,
-        string languageTag,
-        OcrOrientationMode orientationMode,
-        CancellationToken cancellationToken = default)
+        string engineId, string languageTag, OcrOrientationMode orientationMode,
+        IProgress<OcrComponentProgress>? progress, CancellationToken cancellationToken = default)
     {
         var status = await CheckAsync(engineId, languageTag, orientationMode, cancellationToken);
         if (status.IsReady)
@@ -75,24 +88,29 @@ public sealed class OcrLanguagePackService : IOcrLanguagePackService
                 WindowsLanguageSettingsUri);
         }
 
-        if (!string.Equals(engineId, OcrSettings.TesseractEngineId, StringComparison.OrdinalIgnoreCase))
+        if (!status.CanInstall || !string.Equals(engineId, OcrSettings.TesseractEngineId, StringComparison.OrdinalIgnoreCase))
         {
             return new OcrLanguagePackInstallResult(false, status.Message);
         }
 
         var requiredLanguages = GetRequiredTesseractLanguages(languageTag, orientationMode);
-        Directory.CreateDirectory(tessdataPath);
-
-        foreach (var language in requiredLanguages)
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var targetPath = Path.Combine(tessdataPath, $"{language}.traineddata");
-            if (File.Exists(targetPath))
+            var missing = requiredLanguages.Where(language => !File.Exists(Path.Combine(tessdataPath, $"{language}.traineddata")))
+                .Select(language => artifacts[language]).ToArray();
+            var total = missing.Sum(artifact => artifact.Bytes);
+            PortableArtifactDownloader.CheckFreeSpace(tessdataPath, total);
+            Directory.CreateDirectory(tessdataPath);
+            long downloaded = 0;
+            foreach (var artifact in missing)
             {
-                continue;
+                await DownloadTesseractLanguageAsync(artifact, downloaded, total, progress, cancellationToken);
+                downloaded += artifact.Bytes;
             }
-
-            await DownloadTesseractLanguageAsync(language, targetPath, cancellationToken);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return new OcrLanguagePackInstallResult(false, exception.Message);
         }
 
         return new OcrLanguagePackInstallResult(
@@ -107,7 +125,7 @@ public sealed class OcrLanguagePackService : IOcrLanguagePackService
         try
         {
             var language = new Language(languageTag);
-            if (OcrEngine.IsLanguageSupported(language))
+            if (OcrEngine.TryCreateFromLanguage(language) is not null)
             {
                 return new OcrLanguagePackStatus(
                     OcrSettings.WindowsEngineId,
@@ -135,7 +153,7 @@ public sealed class OcrLanguagePackService : IOcrLanguagePackService
                 $"Windows OCR language '{languageTag}' is not installed or not available. {installedSummary}",
                 WindowsLanguageSettingsUri);
         }
-        catch (Exception exception)
+        catch (Exception)
         {
             return new OcrLanguagePackStatus(
                 OcrSettings.WindowsEngineId,
@@ -143,7 +161,7 @@ public sealed class OcrLanguagePackService : IOcrLanguagePackService
                 orientationMode,
                 IsReady: false,
                 CanInstall: false,
-                $"Windows OCR language '{languageTag}' is invalid: {exception.Message}");
+                "Windows OCR is unavailable on this system.");
         }
     }
 
@@ -186,9 +204,12 @@ public sealed class OcrLanguagePackService : IOcrLanguagePackService
             languageTag,
             orientationMode,
             IsReady: false,
-            CanInstall: true,
+            CanInstall: missingLanguages.All(artifacts.ContainsKey),
             $"Missing: Tesseract OCR {DescribeTesseractLanguage(languageTag, orientationMode)} needs {FormatTrainedDataFiles(missingLanguages)}.",
-            TesseractFastDataBaseUri);
+            TesseractFastDataBaseUri)
+        {
+            DownloadBytes = missingLanguages.Where(artifacts.ContainsKey).Sum(language => artifacts[language].Bytes),
+        };
     }
 
     private static string DescribeTesseractLanguage(string languageTag, OcrOrientationMode orientationMode)
@@ -212,27 +233,29 @@ public sealed class OcrLanguagePackService : IOcrLanguagePackService
             .ToArray();
     }
 
-    private async Task DownloadTesseractLanguageAsync(
-        string language,
-        string targetPath,
-        CancellationToken cancellationToken)
+    private async Task DownloadTesseractLanguageAsync(PortableArtifact artifact, long downloaded, long total,
+        IProgress<OcrComponentProgress>? progress, CancellationToken cancellationToken)
     {
-        var downloadUri = new Uri(TesseractFastDataBaseUri, $"{language}.traineddata");
-        using var response = await httpClient.GetAsync(downloadUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        response.EnsureSuccessStatusCode();
-
-        var tempPath = $"{targetPath}.download";
-        await using (var output = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+        var target = Path.Combine(tessdataPath, artifact.File);
+        var temporary = $"{target}.{Guid.NewGuid():N}.download";
+        try
         {
-            await response.Content.CopyToAsync(output, cancellationToken);
+            await downloader.DownloadAsync(artifact, temporary, cancellationToken,
+                bytes => progress?.Report(new(artifact.File, OcrComponentStage.Downloading, downloaded + bytes, total)));
+            progress?.Report(new(artifact.File, OcrComponentStage.Installing, downloaded + artifact.Bytes, total));
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                File.Move(temporary, target);
+            }
+            catch (IOException) when (File.Exists(target))
+            {
+                // A concurrent install finished first.
+            }
         }
-
-        if (File.Exists(targetPath))
+        finally
         {
-            File.Delete(tempPath);
-            return;
+            File.Delete(temporary);
         }
-
-        File.Move(tempPath, targetPath);
     }
 }

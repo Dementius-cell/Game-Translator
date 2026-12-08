@@ -15,4 +15,12 @@ public interface IOcrLanguagePackService
         string languageTag,
         OcrOrientationMode orientationMode,
         CancellationToken cancellationToken = default);
+
+    Task<OcrLanguagePackInstallResult> InstallAsync(
+        string engineId,
+        string languageTag,
+        OcrOrientationMode orientationMode,
+        IProgress<OcrComponentProgress> progress,
+        CancellationToken cancellationToken = default) =>
+        InstallAsync(engineId, languageTag, orientationMode, cancellationToken);
 }

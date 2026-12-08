@@ -66,10 +66,10 @@ public sealed class TesseractOcrEngineTests
 
         new InfrastructureServiceModule().RegisterServices(services);
 
-        Assert.Contains(
-            services,
-            descriptor => descriptor.ServiceType == typeof(TesseractOcrEngine)
-                && descriptor.ImplementationType == typeof(TesseractOcrEngine));
+        using var provider = services.BuildServiceProvider();
+        var engine = provider.GetRequiredService<TesseractOcrEngine>();
+        Assert.Equal(OcrSettings.TesseractEngineId, engine.EngineId);
+        Assert.Same(engine, provider.GetRequiredService<TesseractOcrEngine>());
     }
 
     [Fact]

@@ -716,10 +716,14 @@ public sealed partial class MainViewModel : ValidatableObservableObject
         IApplicationLogger logger,
         GameTranslator.Application.Settings.LiveDiagnosticsPreferences? diagnostics = null,
         IDiagnosticsCleanupService? diagnosticsCleanupService = null,
-        IDetectorRuntime? detectorRuntime = null)
+        IDetectorRuntime? detectorRuntime = null,
+        IGpuComponentInstaller? gpuComponents = null,
+        IVisualCppRuntime? visualCppRuntime = null)
     {
         this.diagnostics = diagnostics ?? new(settings);
         this.detectorRuntime = detectorRuntime;
+        ConfigurePortableComponents(gpuComponents);
+        ConfigureVisualCppRuntime(visualCppRuntime);
         this.profileService = profileService;
         this.profileExchangeService = profileExchangeService;
         this.captureService = captureService;
@@ -1932,6 +1936,11 @@ public sealed partial class MainViewModel : ValidatableObservableObject
         if (!CanManageOcrLanguagePackChecklist()) return;
         using var cancellation = new CancellationTokenSource();
         allLanguagesCancellation = cancellation;
+        if (IsPortableComponentMenuVisible)
+        {
+            componentCancellation = cancellation;
+            ComponentActivity.Start();
+        }
         var failed = 0;
         var completed = 0;
         var languages = TesseractLanguageCatalog.Languages;
@@ -1946,7 +1955,7 @@ public sealed partial class MainViewModel : ValidatableObservableObject
                 StatusMessage = OcrLanguagePackStatus;
                 try
                 {
-                    var result = await ocrLanguagePackService.InstallAsync(OcrSettings.TesseractEngineId,
+                    var result = await InstallListedLanguageAsync(OcrSettings.TesseractEngineId,
                         language.Code, OcrOrientationMode.Horizontal, cancellation.Token);
                     if (!result.Succeeded) failed++;
                 }
@@ -1968,6 +1977,11 @@ public sealed partial class MainViewModel : ValidatableObservableObject
         {
             StatusMessage = OcrLanguagePackStatus;
             allLanguagesCancellation = null;
+            if (IsPortableComponentMenuVisible)
+            {
+                ComponentActivity.Stop();
+                componentCancellation = null;
+            }
             IsBusy = false;
             ((RelayCommand)CancelAllTesseractLanguagesCommand).RaiseCanExecuteChanged();
         }
@@ -2199,11 +2213,18 @@ public sealed partial class MainViewModel : ValidatableObservableObject
         LoadHotkeyBindings(globalHotkeyService.LoadConfiguredHotkeys());
         UpdateGlobalHotkeyStatus(globalHotkeyService.RegisterConfiguredHotkeys());
         await RefreshProfilesAsync();
-        if (!(settings.GetValue<bool?>(WelcomeTourCompletedSettingKey) ?? false))
+        if (IsPortableComponentMenuVisible && (gpuComponents?.IsInstalled == false || gpuComponents?.ReusedRuntimeDirectory is not null))
+        {
+            SelectedWorkspaceTabIndex = OcrPacksWorkspaceTabIndex;
+            ReportComponentStatus();
+        }
+        else if (!(settings.GetValue<bool?>(WelcomeTourCompletedSettingKey) ?? false))
         {
             ShowWelcomeTour();
         }
 
+        if (IsPortableComponentMenuVisible)
+            await RefreshVisualCppRuntimeAsync();
         _ = CheckForUpdatesOnStartupAsync();
     }
 
@@ -3107,6 +3128,13 @@ public sealed partial class MainViewModel : ValidatableObservableObject
             return;
         }
 
+        using var cancellation = new CancellationTokenSource();
+        if (IsPortableComponentMenuVisible)
+        {
+            componentCancellation = cancellation;
+            ComponentActivity.Start();
+        }
+
         try
         {
             IsBusy = true;
@@ -3123,11 +3151,14 @@ public sealed partial class MainViewModel : ValidatableObservableObject
                 item.MarkInstalling();
                 try
                 {
-                    var result = await ocrLanguagePackService.InstallAsync(
-                        item.EngineId,
-                        item.LanguageTag,
-                        item.OrientationMode);
+                    var result = await InstallListedLanguageAsync(item.EngineId, item.LanguageTag,
+                        item.OrientationMode, cancellation.Token);
                     item.ApplyInstallResult(result);
+                }
+                catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+                {
+                    item.MarkFailed(UiText.Get("PortableCancelled"));
+                    break;
                 }
                 catch (Exception exception)
                 {
@@ -3136,10 +3167,16 @@ public sealed partial class MainViewModel : ValidatableObservableObject
                 }
             }
 
-            UpdateOcrLanguagePackChecklistSummary("Tesseract OCR language pack install complete.");
+            UpdateOcrLanguagePackChecklistSummary(cancellation.IsCancellationRequested
+                ? UiText.Get("PortableCancelled") : "Tesseract OCR language pack install complete.");
         }
         finally
         {
+            if (IsPortableComponentMenuVisible)
+            {
+                ComponentActivity.Stop();
+                componentCancellation = null;
+            }
             IsBusy = false;
         }
     }
@@ -3388,17 +3425,19 @@ public sealed partial class MainViewModel : ValidatableObservableObject
         try
         {
             IsBusy = true;
+            var profile = BuildProfileFromEditor();
+            if (!await IsPortableOcrReadyAsync(profile))
+                return;
             overlayWasVisibleBeforeCapture = overlayService.IsVisible;
             overlaySnapshotBeforeCapture = await HideOverlayPreviewForCaptureAsync();
-
-            var profile = BuildProfileFromEditor();
 
             PipelineStatus = $"Running full pipeline for {profile.OcrZones.Count} OCR zone(s)...";
             StatusMessage = PipelineStatus;
 
             var result = await translationPipelineService.RunAllZonesAsync(
                 profile,
-                overlaySnapshotBeforeCapture);
+                overlaySnapshotBeforeCapture,
+                UseEmergencyWindowsOcr ? TranslationPipelineRunOptions.LegacyFullPage : null);
 
             ApplyBatchPipelineResult(profile, result, isLiveMode: false);
             logger.Information($"Full pipeline completed for profile '{profile.Name}' across {result.SucceededZoneCount}/{result.TotalZoneCount} OCR zones.");
@@ -3464,7 +3503,11 @@ public sealed partial class MainViewModel : ValidatableObservableObject
         }
 
         var profile = BuildProfileFromEditor();
+        if (!await IsPortableOcrReadyAsync(profile) || IsLiveTranslationRunning || IsBusy)
+            return;
         var liveTiming = CreateLiveTranslationTiming(LiveTranslationTimingPreset);
+        if (UseEmergencyWindowsOcr)
+            liveTiming = liveTiming with { RunOptions = TranslationPipelineRunOptions.LegacyFullPage };
         lastLiveTranslationTiming = liveTiming;
         lastLiveTranslationTimingPreset = LiveTranslationTimingPreset;
         lastLiveOcrPreprocessingPreset = $"{OcrPreprocessingModeName}: {SelectedOcrPreprocessingPreset.DisplayName}";
@@ -3483,7 +3526,9 @@ public sealed partial class MainViewModel : ValidatableObservableObject
         droppedCandidateLifecycleEventCount = 0;
         SetKeyboardSession(foreground);
         IsLiveTranslationRunning = true;
-        PipelineStatus = $"Live translation running for {profile.OcrZones.Count} OCR zone(s). {CreateLiveTimingStatus(liveTiming)}";
+        PipelineStatus = UseEmergencyWindowsOcr
+            ? UiText.Get("PortableEmergencyRunning")
+            : $"Live translation running for {profile.OcrZones.Count} OCR zone(s). {CreateLiveTimingStatus(liveTiming)}";
         StatusMessage = PipelineStatus;
         QueueLiveDiagnosticsSnapshot("start-live");
         _ = RunLiveTranslationLoopAsync(profile, cancellationSource, liveTiming);
@@ -6754,6 +6799,7 @@ public sealed partial class MainViewModel : ValidatableObservableObject
         ((AsyncRelayCommand)CollectDebugInfoCommand).RaiseCanExecuteChanged();
         ((RelayCommand)OpenLiveDiagnosticsFolderCommand).RaiseCanExecuteChanged();
         ((AsyncRelayCommand)ClearDiagnosticsCommand).RaiseCanExecuteChanged();
+        NotifyPortableComponentCommandState();
         ((AsyncRelayCommand)CheckOcrLanguagePackCommand).RaiseCanExecuteChanged();
         ((AsyncRelayCommand)InstallOcrLanguagePackCommand).RaiseCanExecuteChanged();
         ((AsyncRelayCommand)CheckOcrLanguagePackChecklistCommand).RaiseCanExecuteChanged();

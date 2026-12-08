@@ -6,6 +6,7 @@ using GameTranslator.Application.Ocr;
 using GameTranslator.Application.Settings;
 using GameTranslator.UI.DependencyInjection;
 using GameTranslator.UI.Diagnostics;
+using GameTranslator.UI.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Serilog;
@@ -91,7 +92,8 @@ public partial class App : System.Windows.Application
             {
                 host.StartAsync().GetAwaiter().GetResult();
                 var ocrService = host.Services.GetRequiredService<OcrService>();
-                exitCode = PortableOcrSmokeRunner.Run(ocrService, portableOcrSmokeReportPath);
+                var components = host.Services.GetService<IGpuComponentInstaller>();
+                exitCode = PortableOcrSmokeRunner.Run(ocrService, portableOcrSmokeReportPath, components?.TessdataDirectory);
             }
             catch (Exception exception)
             {
@@ -117,6 +119,8 @@ public partial class App : System.Windows.Application
             try
             {
                 Log.Information("GameTranslator application stopped.");
+                if (MainWindow is not null)
+                    host.Services.GetService<MainViewModel>()?.CancelPortableComponentInstall();
                 host.Services.GetService<IDetectorRuntime>()?.StopAsync().GetAwaiter().GetResult();
                 host.StopAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
             }

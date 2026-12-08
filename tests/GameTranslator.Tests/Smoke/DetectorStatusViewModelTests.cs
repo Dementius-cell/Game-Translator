@@ -1,5 +1,6 @@
 using System.IO;
 using System.Runtime.Loader;
+using System.Reflection;
 using System.Windows.Input;
 using GameTranslator.Application.Ocr;
 
@@ -43,6 +44,13 @@ public sealed class DetectorStatusViewModelTests
                 ((ICommand)Get("RetryCommand")!).Execute(null);
                 Assert.True(runtime.Retried);
                 Assert.Equal(false, Get("CanRetry"));
+                using var portable = (IDisposable)Activator.CreateInstance(type, runtime, true)!;
+                runtime.Status = new(DetectorRuntimeState.Unavailable, DetectorRuntimeFailure.RuntimeMissing);
+                type.GetMethod("Refresh")!.Invoke(portable, null);
+                Assert.Equal(true, type.GetProperty("NeedsPortableComponents")!.GetValue(portable));
+                Assert.False(((ICommand)type.GetProperty("RetryCommand")!.GetValue(portable)!).CanExecute(null));
+                Refresh();
+                Assert.Equal(true, Get("CanRetry"));
                 runtime.Status = new(DetectorRuntimeState.Ready, Elapsed: TimeSpan.FromSeconds(33));
                 Refresh();
                 Assert.Contains("33", (string)Get("Message")!);
@@ -57,6 +65,34 @@ public sealed class DetectorStatusViewModelTests
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromSeconds(10)));
         Assert.Null(failure);
+    }
+
+    [Fact]
+    public void TransferEstimate_ClearsWhenConnectionStallsOrMirrorRestarts()
+    {
+        var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(RepositoryRoot.Find(), "src/GameTranslator.UI/bin",
+            AppContext.BaseDirectory.Contains("Release") ? "Release" : "Debug", "net9.0-windows10.0.19041.0/GameTranslator.UI.dll"));
+        var type = assembly.GetType("GameTranslator.UI.ViewModels.PortableTransferEstimate", true)!;
+        var estimate = Activator.CreateInstance(type, nonPublic: true);
+        const BindingFlags member = BindingFlags.Instance | BindingFlags.NonPublic;
+        void Observe(int seconds, long bytes, OcrComponentStage stage = OcrComponentStage.Downloading) =>
+            type.GetMethod("Observe", member)!.Invoke(estimate,
+                [TimeSpan.FromSeconds(seconds), new OcrComponentProgress("test.whl", stage, bytes, 5000)]);
+        object? Rate(int seconds) => type.GetMethod("BytesPerSecond", member)!.Invoke(estimate, [TimeSpan.FromSeconds(seconds)]);
+
+        Observe(0, 0);
+        Assert.Null(Rate(0));
+        Observe(1, 200);
+        Assert.Equal(200d, Rate(1));
+        Assert.Null(Rate(5));
+        Observe(6, 800);
+        Assert.Equal(120d, Rate(6));
+        Observe(7, 0);
+        Assert.Null(Rate(7));
+        Observe(8, 400);
+        Assert.Equal(400d, Rate(8));
+        Observe(9, 500, OcrComponentStage.LoadingLibraries);
+        Assert.Null(Rate(9));
     }
 
     private sealed class FakeRuntime : IDetectorRuntime

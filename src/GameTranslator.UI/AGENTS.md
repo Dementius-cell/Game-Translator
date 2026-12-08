@@ -16,6 +16,7 @@ Keep the WPF presentation layer ergonomic, testable, and separated from infrastr
 
 ## Local Contracts
 
+- The portable build opens the OCR component workspace when the GPU runtime is missing. Downloads are user initiated and cancellable. The session-only emergency Windows OCR choice requires a horizontal Windows OCR profile and never activates automatically.
 - Follow MVVM: keep business rules, pipeline behavior, OCR, translation, cache, profile persistence, and provider logic out of views and code-behind.
 - UI may reference Application, but must not directly reference Infrastructure. Use the existing composition module seam for Infrastructure implementations.
 - Overlay remains a separate WPF responsibility with mask, translation, OCR/debug layers kept conceptually separate.

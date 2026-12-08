@@ -9,4 +9,7 @@ public sealed record OcrLanguagePackStatus(
     bool IsReady,
     bool CanInstall,
     string Message,
-    Uri? ActionUri = null);
+    Uri? ActionUri = null)
+{
+    public long DownloadBytes { get; init; }
+}

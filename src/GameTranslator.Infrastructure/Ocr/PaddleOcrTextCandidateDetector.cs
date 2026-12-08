@@ -131,7 +131,7 @@ public sealed class PaddleOcrTextCandidateDetector : ITextCandidateDetector, IDe
             lifetime.Token.ThrowIfCancellationRequested();
             if (!IsConfigured(out _))
             {
-                RecordDiagnostic("failure", !File.Exists(options.PythonExecutablePath) ? "runtime-missing" : "worker-script-missing", failure: true);
+                RecordDiagnostic("failure", !File.Exists(WorkerPaths.Python) ? "runtime-missing" : "worker-script-missing", failure: true);
                 runtimeStatus = new(DetectorRuntimeState.Unavailable, DetectorRuntimeFailure.RuntimeMissing);
                 return;
             }
@@ -396,15 +396,19 @@ public sealed class PaddleOcrTextCandidateDetector : ITextCandidateDetector, IDe
         // Waiters may still be unwinding their cancelled waits. Do not dispose their semaphore.
     }
 
+    private (string Python, string Worker, string? ModelCache) WorkerPaths =>
+        options.ResolveWorkerPaths?.Invoke() ?? (options.PythonExecutablePath, options.WorkerScriptPath, null);
+
     private bool IsConfigured(out string unavailableReason)
     {
-        if (!File.Exists(options.PythonExecutablePath))
+        var paths = WorkerPaths;
+        if (!File.Exists(paths.Python))
         {
             unavailableReason = "PaddleOCR Python runtime is not packaged for the candidate-region pipeline.";
             return false;
         }
 
-        if (!File.Exists(options.WorkerScriptPath))
+        if (!File.Exists(paths.Worker))
         {
             unavailableReason = "PaddleOCR detector worker is not packaged for the candidate-region pipeline.";
             return false;
@@ -427,9 +431,10 @@ public sealed class PaddleOcrTextCandidateDetector : ITextCandidateDetector, IDe
         lastProcessId = null;
         exitedBeforeTermination = null;
         observedExitCode = null;
+        var paths = WorkerPaths;
         var startInfo = new ProcessStartInfo
         {
-            FileName = options.PythonExecutablePath,
+            FileName = paths.Python,
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardInput = true,
@@ -438,9 +443,11 @@ public sealed class PaddleOcrTextCandidateDetector : ITextCandidateDetector, IDe
             StandardInputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
             StandardOutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
             StandardErrorEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
-            WorkingDirectory = Path.GetDirectoryName(options.WorkerScriptPath)!,
+            WorkingDirectory = Path.GetDirectoryName(paths.Worker)!,
         };
-        startInfo.ArgumentList.Add(options.WorkerScriptPath);
+        if (paths.ModelCache is not null)
+            startInfo.Environment["PADDLE_PDX_CACHE_HOME"] = paths.ModelCache;
+        startInfo.ArgumentList.Add(paths.Worker);
         startInfo.ArgumentList.Add("--worker");
         startInfo.ArgumentList.Add("--progress");
         if (timingLog is not null) startInfo.ArgumentList.Add("--timings");
@@ -766,6 +773,8 @@ public sealed class PaddleOcrTextCandidateDetector : ITextCandidateDetector, IDe
 
 public sealed record PaddleOcrTextCandidateDetectorOptions
 {
+    internal Func<(string Python, string Worker, string? ModelCache)>? ResolveWorkerPaths { get; init; }
+
     public string PythonExecutablePath { get; init; } = Path.Combine(
         AppContext.BaseDirectory,
         "candidate-detector",

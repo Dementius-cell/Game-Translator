@@ -37,7 +37,7 @@ internal static class PortableOcrSmokeRunner
         return false;
     }
 
-    public static int Run(OcrService ocrService, string reportPath)
+    public static int Run(OcrService ocrService, string reportPath, string? resolvedTessdataPath = null)
     {
         ArgumentNullException.ThrowIfNull(ocrService);
         ArgumentException.ThrowIfNullOrWhiteSpace(reportPath);
@@ -47,7 +47,7 @@ internal static class PortableOcrSmokeRunner
         try
         {
             var baseDirectory = Path.GetFullPath(AppContext.BaseDirectory);
-            var tessdataPath = Path.Combine(baseDirectory, "tessdata");
+            var tessdataPath = resolvedTessdataPath ?? Path.Combine(baseDirectory, "tessdata");
             var languagePackPath = Path.Combine(tessdataPath, "eng.traineddata");
             var nativeLibraryPaths = new[]
             {

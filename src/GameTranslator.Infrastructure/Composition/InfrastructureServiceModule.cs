@@ -38,17 +38,28 @@ public sealed class InfrastructureServiceModule : IApplicationServiceModule
         services.AddSingleton<IInputActivityClock, WindowsInputActivityClock>();
         services.AddSingleton<OcrInputDiagnosticRecorder>();
         services.AddSingleton<WindowsOcrEngine>();
-        services.AddSingleton<TesseractOcrEngine>();
+        services.AddSingleton<InstalledOcrComponents>();
+        services.AddSingleton(provider => new TesseractOcrEngine(
+            provider.GetRequiredService<InstalledOcrComponents>().TessdataDirectory));
         services.AddSingleton<IOcrEngine>(p => new DiagnosticOcrEngine(p.GetRequiredService<WindowsOcrEngine>(),
             p.GetRequiredService<OcrInputDiagnosticRecorder>(), p.GetRequiredService<LiveDiagnosticsPreferences>()));
         services.AddSingleton<IOcrEngine>(p => new DiagnosticOcrEngine(p.GetRequiredService<TesseractOcrEngine>(),
             p.GetRequiredService<OcrInputDiagnosticRecorder>(), p.GetRequiredService<LiveDiagnosticsPreferences>()));
-        services.AddSingleton(new PaddleOcrTextCandidateDetectorOptions());
+        services.AddSingleton<GpuComponentInstaller>();
+        services.AddSingleton<IGpuComponentInstaller>(provider => provider.GetRequiredService<GpuComponentInstaller>());
+        services.AddSingleton(provider => new PaddleOcrTextCandidateDetectorOptions
+        {
+            ResolveWorkerPaths = File.Exists(Path.Combine(AppContext.BaseDirectory, "portable-components.enabled"))
+                ? () => provider.GetRequiredService<GpuComponentInstaller>().ResolveWorkerPaths()
+                : null,
+        });
         services.AddSingleton<PaddleOcrTextCandidateDetector>();
         services.AddSingleton<ITextCandidateDetector>(provider => provider.GetRequiredService<PaddleOcrTextCandidateDetector>());
         services.AddSingleton<IDetectorRuntime>(provider => provider.GetRequiredService<PaddleOcrTextCandidateDetector>());
-        services.AddSingleton<IOcrLanguagePackService, OcrLanguagePackService>();
+        services.AddSingleton<IOcrLanguagePackService>(provider => new OcrLanguagePackService(
+            provider.GetRequiredService<HttpClient>(), provider.GetRequiredService<InstalledOcrComponents>().TessdataDirectory));
         services.AddSingleton<HttpClient>();
+        services.AddSingleton<IVisualCppRuntime, VisualCppRuntime>();
         services.AddKeyedSingleton<HttpClient>("BingWeb", (_, _) => new HttpClient(
             new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(5), ConnectCallback = MultiAddressConnector.ConnectAsync })
         {

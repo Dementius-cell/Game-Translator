@@ -654,6 +654,10 @@
                                         <Button Grid.Column="2" Content="{loc:Text OcrRuntimeRetry}" Command="{Binding RetryCommand}"
                                                 Margin="12,0,0,0" VerticalAlignment="Center"
                                                 Visibility="{Binding CanRetry, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                        <Button Grid.Column="2" Content="{loc:Text PortableOcrOpenComponents}"
+                                                Command="{Binding DataContext.OpenPortableComponentsCommand, ElementName=WorkspaceContent}"
+                                                Margin="12,0,0,0" VerticalAlignment="Center"
+                                                Visibility="{Binding NeedsPortableComponents, Converter={StaticResource BooleanToVisibilityConverter}}"/>
                                     </Grid>
                                 </Border>
                                 <Button
@@ -1421,6 +1425,40 @@
                                     Visibility="{Binding IsOcrPacksTabSelected, Converter={StaticResource BooleanToVisibilityConverter}}"
                                     Width="{Binding ActualWidth, ElementName=WorkspaceContent}">
                                     <StackPanel>
+                                        <StackPanel Margin="0,0,0,14" Visibility="{Binding IsPortableComponentMenuVisible, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                            <TextBlock Style="{StaticResource SectionTitleStyle}" Text="{loc:Text PortableComponents}"/>
+                                            <TextBlock Margin="0,6,0,3" Text="{Binding VisualCppStatus}" TextWrapping="Wrap"/>
+                                            <WrapPanel>
+                                                <Button Margin="0,0,8,4" Command="{Binding CheckVisualCppRuntimeCommand}" Content="{loc:Text PortableVcCheck}"/>
+                                                <Button Margin="0,0,8,4" Command="{Binding DownloadVisualCppInstallerCommand}" Content="{loc:Text PortableVcDownload}"
+                                                        Visibility="{Binding CanOfferVisualCppInstaller, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                                <Button Margin="0,0,8,4" Command="{Binding OpenVisualCppInstallerFolderCommand}" Content="{loc:Text PortableVcOpenFolder}"
+                                                        Visibility="{Binding HasPreparedVisualCppInstaller, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                            </WrapPanel>
+                                            <WrapPanel Margin="0,8,0,4">
+                                                <Button Margin="0,0,8,4" Command="{Binding SelectComponentFolderCommand}" Content="{loc:Text PortableChooseFolder}"/>
+                                                <Button Margin="0,0,8,4" Command="{Binding InstallGpuComponentsCommand}" Content="{loc:Text PortableInstallGpu}"/>
+                                                <Button Margin="0,0,8,4" Command="{Binding CancelPortableComponentCommand}" Content="{loc:Text PortableCancel}"/>
+                                            </WrapPanel>
+                                            <WrapPanel Margin="0,4,0,4">
+                                                <ComboBox MinWidth="190" Margin="0,0,8,4"
+                                                          ItemsSource="{Binding PortableLanguages}" DisplayMemberPath="Name" SelectedValuePath="Code"
+                                                          SelectedValue="{Binding PortableLanguage}" AutomationProperties.Name="{loc:Text PortableLanguagePicker}"/>
+                                                <Button Margin="0,0,8,4" Command="{Binding InstallPortableLanguageCommand}" Content="{loc:Text PortableInstallLanguage}"/>
+                                            </WrapPanel>
+                                            <CheckBox Margin="0,4" IsChecked="{Binding UseEmergencyWindowsOcr}"
+                                                      IsEnabled="{Binding CanChangePortableComponents}"
+                                                      Content="{loc:Text PortableEmergencyMode}"/>
+                                            <StackPanel Margin="0,10,0,6" DataContext="{Binding ComponentActivity}"
+                                                        Visibility="{Binding Active, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                <TextBlock Margin="0,0,0,5" Text="{Binding Stage}" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                                                <ProgressBar Height="9" Minimum="0" Maximum="100" Value="{Binding Percent, Mode=OneWay}"
+                                                             IsIndeterminate="{Binding Indeterminate}"
+                                                             AutomationProperties.Name="{Binding Stage}"/>
+                                                <TextBlock Margin="0,5,0,0" Text="{Binding Details}" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                            <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Text="{Binding ComponentStatus, Converter={StaticResource LocalizedText}}"/>
+                                        </StackPanel>
                                         <DockPanel LastChildFill="False">
                                             <TextBlock
                                                 VerticalAlignment="Center"

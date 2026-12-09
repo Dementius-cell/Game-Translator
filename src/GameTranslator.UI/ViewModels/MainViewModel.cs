@@ -136,6 +136,8 @@ public sealed partial class MainViewModel : ValidatableObservableObject
         "Google",
         "Azure",
         "Yandex",
+        "Hy-MT3",
+        "TranslateGemma 4B",
         "GoogleWeb",
         "BingWeb",
         "YandexWeb",
@@ -718,10 +720,12 @@ public sealed partial class MainViewModel : ValidatableObservableObject
         IDiagnosticsCleanupService? diagnosticsCleanupService = null,
         IDetectorRuntime? detectorRuntime = null,
         IGpuComponentInstaller? gpuComponents = null,
-        IVisualCppRuntime? visualCppRuntime = null)
+        IVisualCppRuntime? visualCppRuntime = null,
+        IEnumerable<IOfflineTranslationComponent>? offlineModels = null)
     {
         this.diagnostics = diagnostics ?? new(settings);
         this.detectorRuntime = detectorRuntime;
+        this.offlineModels = offlineModels?.ToArray() ?? [];
         ConfigurePortableComponents(gpuComponents);
         ConfigureVisualCppRuntime(visualCppRuntime);
         this.profileService = profileService;
@@ -925,6 +929,10 @@ public sealed partial class MainViewModel : ValidatableObservableObject
         {
             if (SetProperty(ref translatorProvider, value))
             {
+                OnPropertyChanged(nameof(SelectedOfflineModel));
+                OnPropertyChanged(nameof(OfflineComponentAction));
+                OnPropertyChanged(nameof(IsOfflineProvider));
+                ComponentStatus = string.Empty;
                 OnPropertyChanged(nameof(TranslatorSettingsSummary));
                 OnPropertyChanged(nameof(ProfileSummary));
                 OnPropertyChanged(nameof(RequiresStoredTranslatorCredentials));
@@ -2038,7 +2046,8 @@ public sealed partial class MainViewModel : ValidatableObservableObject
 
         if (!TranslatorCredentialService.RequiresStoredCredentials(TranslatorProvider))
         {
-            TranslatorCredentialStatus = $"{TranslatorCredentialService.NormalizeProvider(TranslatorProvider)} is experimental and does not use stored credentials.";
+            TranslatorCredentialStatus = IsOfflineProvider
+                ? string.Format(UiText.Get("HyMtLocal"), TranslatorProvider) : $"{TranslatorCredentialService.NormalizeProvider(TranslatorProvider)} is experimental and does not use stored credentials.";
             StatusMessage = TranslatorCredentialStatus;
             return;
         }
@@ -2112,7 +2121,8 @@ public sealed partial class MainViewModel : ValidatableObservableObject
                 TranslatorCredentialEndpoint = TranslatorCredentialService.GetDefaultEndpoint(provider);
                 TranslatorCredentialSecret = string.Empty;
                 HasStoredTranslatorCredentials = true;
-                TranslatorCredentialStatus = $"{provider} is experimental and does not use stored credentials.";
+                TranslatorCredentialStatus = IsOfflineProvider
+                ? string.Format(UiText.Get("HyMtLocal"), TranslatorProvider) : $"{provider} is experimental and does not use stored credentials.";
                 return;
             }
 
@@ -2170,7 +2180,8 @@ public sealed partial class MainViewModel : ValidatableObservableObject
         {
             TranslatorCredentialSecret = string.Empty;
             HasStoredTranslatorCredentials = true;
-            TranslatorCredentialStatus = $"{TranslatorCredentialService.NormalizeProvider(TranslatorProvider)} is experimental and does not store credentials.";
+            TranslatorCredentialStatus = IsOfflineProvider
+                ? string.Format(UiText.Get("HyMtLocal"), TranslatorProvider) : $"{TranslatorCredentialService.NormalizeProvider(TranslatorProvider)} is experimental and does not store credentials.";
             StatusMessage = TranslatorCredentialStatus;
             return;
         }
@@ -5146,7 +5157,8 @@ public sealed partial class MainViewModel : ValidatableObservableObject
         {
             TranslatorCredentialSecret = string.Empty;
             HasStoredTranslatorCredentials = true;
-            TranslatorCredentialStatus = $"{TranslatorCredentialService.NormalizeProvider(TranslatorProvider)} is experimental and does not use stored credentials.";
+            TranslatorCredentialStatus = IsOfflineProvider
+                ? string.Format(UiText.Get("HyMtLocal"), TranslatorProvider) : $"{TranslatorCredentialService.NormalizeProvider(TranslatorProvider)} is experimental and does not use stored credentials.";
         }
 
         NotifyCommandStateChanged();

@@ -1049,6 +1049,13 @@ public sealed class ProfileManagerViewModelTests
         var providerOptions = Assert.IsAssignableFrom<IReadOnlyList<string>>(
             GetPropertyValue(viewModel, "TranslatorProviderOptions"));
 
+        Assert.Contains("TranslateGemma 4B", providerOptions);
+        SetPropertyValue(viewModel, "TranslatorProvider", "TranslateGemma 4B");
+        Assert.True(Assert.IsType<bool>(GetPropertyValue(viewModel, "IsOfflineProvider")));
+        Assert.False(Assert.IsType<bool>(GetPropertyValue(viewModel, "RequiresStoredTranslatorCredentials")));
+        Assert.Contains("Hy-MT3", providerOptions);
+        SetPropertyValue(viewModel, "TranslatorProvider", "Hy-MT3");
+        Assert.False(Assert.IsType<bool>(GetPropertyValue(viewModel, "RequiresStoredTranslatorCredentials")));
         Assert.Contains("GoogleWeb", providerOptions);
         Assert.Contains("BingWeb", providerOptions);
         Assert.Contains("YandexWeb", providerOptions);

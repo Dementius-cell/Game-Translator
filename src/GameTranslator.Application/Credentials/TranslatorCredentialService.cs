@@ -6,6 +6,8 @@ public sealed class TranslatorCredentialService
 {
     private static readonly string[] CredentiallessProviders =
     {
+        "TranslateGemma 4B",
+        "Hy-MT3",
         "GoogleWeb",
         "BingWeb",
         "YandexWeb",
@@ -141,6 +143,7 @@ public sealed class TranslatorCredentialService
 
         return NormalizeProvider(provider) switch
         {
+            "TranslateGemma 4B" or "Hy-MT3" => "http://127.0.0.1",
             "Azure" => "https://api.cognitive.microsofttranslator.com",
             "Yandex" => "https://translate.api.cloud.yandex.net",
             "GoogleWeb" => "https://translate.googleapis.com",
@@ -172,6 +175,8 @@ public sealed class TranslatorCredentialService
 
         return normalized.ToLowerInvariant() switch
         {
+            "translategemma 4b" => "TranslateGemma 4B",
+            "hy-mt3" => "Hy-MT3",
             "google" => "Google",
             "azure" => "Azure",
             "yandex" => "Yandex",

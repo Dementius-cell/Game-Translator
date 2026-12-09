@@ -1,4 +1,5 @@
 using System.IO;
+using GameTranslator.Application.Translation;
 using System.Windows.Input;
 using GameTranslator.Application.Abstractions;
 using GameTranslator.Application.Ocr;
@@ -11,6 +12,44 @@ namespace GameTranslator.UI.ViewModels;
 
 public sealed partial class MainViewModel
 {
+    private readonly IReadOnlyList<IOfflineTranslationComponent> offlineModels;
+    public OfflineComputeSettings? OfflineCompute => offlineModels.FirstOrDefault()?.Compute;
+    public IOfflineTranslationComponent? SelectedOfflineModel => offlineModels.FirstOrDefault(model =>
+        string.Equals(model.ProviderId, TranslatorProvider, StringComparison.OrdinalIgnoreCase));
+    public bool IsOfflineProvider => string.Equals(TranslatorProvider, "Hy-MT3", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(TranslatorProvider, "TranslateGemma 4B", StringComparison.OrdinalIgnoreCase);
+    public ICommand ManageOfflineTranslationCommand { get; private set; } = null!;
+    public string OfflineComponentAction => UiText.Get(SelectedOfflineModel?.IsInstalled == true ? "HyMtRemove" : "HyMtInstall");
+
+    public ICommand InstallLlmGpuCommand { get; private set; } = null!;
+
+    private async Task InstallLlmGpuAsync()
+    {
+        var model = SelectedOfflineModel;
+        if (model?.NeedsGpuBackend != true) return;
+        if (await dialogService.ShowYesNoCancelDialogAsync("GPU", UiText.Get("LlmGpuConfirm")) != DialogChoice.Yes) return;
+        await RunPortableInstallationAsync(token => Task.Run(() => model.InstallGpuBackendAsync(ComponentActivity, token), token));
+        OnPropertyChanged(nameof(SelectedOfflineModel));
+    }
+
+    private async Task ManageOfflineTranslationAsync()
+    {
+        var offlineTranslation = SelectedOfflineModel;
+        if (offlineTranslation is null) return;
+        bool removing = offlineTranslation.IsInstalled;
+        var prompt = removing ? string.Format(UiText.Get("HyMtRemoveConfirm"), offlineTranslation.ProviderId) :
+            string.Format(UiText.Get(offlineTranslation.ProviderId == "TranslateGemma 4B" ? "GemmaConfirm" : "HyMtConfirm"), FormatComponentSize(offlineTranslation.DownloadBytes));
+        if (await dialogService.ShowYesNoCancelDialogAsync(offlineTranslation.ProviderId, prompt) != DialogChoice.Yes) return;
+        await RunPortableInstallationAsync(async token =>
+        {
+            if (removing) await Task.Run(offlineTranslation.Remove, token);
+            else await Task.Run(() => offlineTranslation.InstallAsync(ComponentActivity, token), token);
+            ComponentStatus = string.Format(UiText.Get(removing ? "HyMtRemoved" : "HyMtReady"), offlineTranslation.ProviderId);
+        });
+        OnPropertyChanged(nameof(SelectedOfflineModel));
+        OnPropertyChanged(nameof(OfflineComponentAction));
+    }
+
     private IGpuComponentInstaller? gpuComponents;
     private CancellationTokenSource? componentCancellation;
     private string? componentFolder;
@@ -83,6 +122,9 @@ public sealed partial class MainViewModel
 
     private void ConfigurePortableComponents(IGpuComponentInstaller? installer)
     {
+        InstallLlmGpuCommand = new AsyncRelayCommand(InstallLlmGpuAsync, () => !IsBusy && !IsLiveTranslationRunning);
+        ManageOfflineTranslationCommand = new AsyncRelayCommand(ManageOfflineTranslationAsync,
+            () => SelectedOfflineModel is not null && !IsBusy && !IsLiveTranslationRunning);
         gpuComponents = installer;
         componentFolder = installer?.ComponentDirectory;
         OpenPortableComponentsCommand = new RelayCommand(() =>
@@ -107,6 +149,8 @@ public sealed partial class MainViewModel
         (InstallGpuComponentsCommand as AsyncRelayCommand)?.RaiseCanExecuteChanged();
         (InstallPortableLanguageCommand as AsyncRelayCommand)?.RaiseCanExecuteChanged();
         (CancelPortableComponentCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        (InstallLlmGpuCommand as AsyncRelayCommand)?.RaiseCanExecuteChanged();
+        (ManageOfflineTranslationCommand as AsyncRelayCommand)?.RaiseCanExecuteChanged();
         NotifyVisualCppCommands();
     }
 

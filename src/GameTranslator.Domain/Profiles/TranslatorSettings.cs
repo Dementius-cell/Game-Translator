@@ -14,8 +14,8 @@ public sealed record TranslatorSettings
     public string ResolveSourceLanguage() => AutoDetectSourceLanguage == true ? "auto" : SourceLanguage;
 
     public static string? GetAutoConfigurationError(bool enabled, string provider) => enabled
-        && !new[] { "GoogleWeb", "BingWeb", "YandexWeb" }.Contains(provider, StringComparer.OrdinalIgnoreCase)
-            ? "Automatic translation source language currently supports GoogleWeb, BingWeb and YandexWeb."
+        && !new[] { "GoogleWeb", "BingWeb", "YandexWeb", "TranslateGemma 4B" }.Contains(provider, StringComparer.OrdinalIgnoreCase)
+            ? "Automatic translation source language currently supports GoogleWeb, BingWeb, YandexWeb and TranslateGemma 4B."
             : null;
 
     public string TargetLanguage { get; init; } = string.Empty;

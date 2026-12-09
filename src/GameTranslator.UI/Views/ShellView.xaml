@@ -398,6 +398,15 @@
             </Setter>
         </Style>
         <DataTemplate DataType="{x:Type viewModels:MainViewModel}">
+            <DataTemplate.Resources>
+                <DataTemplate x:Key="OfflineComputeTemplate">
+                    <WrapPanel Margin="0,6,0,4">
+                        <TextBlock Text="{loc:Text LlmComputeLabel}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <ComboBox ItemsSource="{Binding Modes}" SelectedItem="{Binding Mode, Mode=TwoWay}" MinWidth="72" ToolTip="{loc:Text LlmComputeTip}"/>
+                        <TextBlock Text="{Binding Device}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                    </WrapPanel>
+                </DataTemplate>
+            </DataTemplate.Resources>
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="220"/>
@@ -1262,6 +1271,7 @@
 </ComboBox>
                                         <TextBlock Text="{loc:Text T5ea5a01fb46b}"
                                                    TextWrapping="Wrap" Foreground="{DynamicResource ThemeMuted}"/>
+                                    <ContentControl Content="{Binding OfflineCompute}" ContentTemplate="{StaticResource OfflineComputeTemplate}"/>
                                     </StackPanel>
                                 </Border>
                                 <Border
@@ -1598,9 +1608,8 @@
                                                 Tag="TranslatorProvider"
                                                 Content="{loc:Text T7e039b6462a5}"/>
                                         </StackPanel>
+                                        <StackPanel Grid.Row="1" Grid.Column="1">
                                         <ComboBox
-                                            Grid.Row="1"
-                                            Grid.Column="1"
                                             Margin="0,6,0,0"
                                             Padding="6,3"
                                             IsEditable="True"
@@ -1608,6 +1617,23 @@
                                             Text="{Binding TranslatorProvider, UpdateSourceTrigger=PropertyChanged, ValidatesOnNotifyDataErrors=True}">
 <ComboBox.ItemTemplate><DataTemplate><TextBlock Foreground="{DynamicResource ThemeText}" Text="{Binding Converter={StaticResource LocalizedText}}"/></DataTemplate></ComboBox.ItemTemplate>
 </ComboBox>
+                                            <StackPanel>
+                                                <StackPanel.Style><Style TargetType="StackPanel">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers><DataTrigger Binding="{Binding IsOfflineProvider}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger></Style.Triggers>
+                                                </Style></StackPanel.Style>
+                                                <ContentControl Content="{Binding OfflineCompute}" ContentTemplate="{StaticResource OfflineComputeTemplate}"/>
+                                                    <Button Content="{loc:Text LlmGpuInstall}" Command="{Binding InstallLlmGpuCommand}" Visibility="{Binding SelectedOfflineModel.NeedsGpuBackend, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                                <WrapPanel>
+                                                    <Button Command="{Binding ManageOfflineTranslationCommand}" Content="{Binding OfflineComponentAction}"/>
+                                                    <Button Command="{Binding CancelPortableComponentCommand}" Content="{loc:Text PortableCancel}" Visibility="{Binding ComponentActivity.Active, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                                </WrapPanel>
+                                                <TextBlock Text="{Binding ComponentActivity.Details}" Visibility="{Binding ComponentActivity.Active, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                                <TextBlock Text="{Binding ComponentStatus}" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                        </StackPanel>
                                         <StackPanel
                                             Grid.Row="2"
                                             Grid.Column="0"

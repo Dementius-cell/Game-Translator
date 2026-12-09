@@ -1,4 +1,18 @@
 [
+  {"Key": "LlmComputeLabel", "En": "Offline translation device", "Ru": "Устройство офлайн-перевода", "Source": "Offline translation device"},
+  {"Key": "LlmComputeTip", "En": "Applies to both models on their next translation. Auto checks free GPU memory and can use CPU.", "Ru": "Для обеих моделей, со следующего перевода. Auto проверяет свободную видеопамять и при необходимости использует CPU.", "Source": "Applies to both models on their next translation. Auto checks free GPU memory and can use CPU."},
+  {"Key": "LlmGpuInstall", "En": "Add GPU support", "Ru": "Добавить поддержку GPU", "Source": "Add GPU support"},
+  {"Key": "LlmGpuConfirm", "En": "Download the Vulkan backend (38.7 MB) for both local models?", "Ru": "Скачать модуль Vulkan (38,7 МБ) для обеих локальных моделей?", "Source": "Download the Vulkan backend (38.7 MB) for both local models?"},
+  {"Key": "LlmGpuUnavailable", "En": "No compatible Vulkan GPU with enough free memory. Choose Auto or CPU, or install the GPU backend.", "Ru": "Доступная видеокарта Vulkan с достаточным объёмом свободной памяти не найдена. Выберите Auto или CPU либо установите модуль GPU.", "Source": "No compatible Vulkan GPU with enough free memory. Choose Auto or CPU, or install the GPU backend."},
+  {"Key": "GemmaSourceUnknown", "Source": "OCR could not determine the source language. Select it manually for TranslateGemma.", "En": "OCR could not determine the source language. Select it manually for TranslateGemma.", "Ru": "OCR не удалось определить исходный язык. Выберите его вручную для TranslateGemma."},
+  {"Key": "GemmaConfirm", "Source": "Download TranslateGemma 4B ({0})? Use is subject to the Gemma Terms at https://ai.google.dev/gemma/terms and its prohibited use policy.", "En": "Download TranslateGemma 4B ({0})? Use is subject to the Gemma Terms at https://ai.google.dev/gemma/terms and its prohibited use policy.", "Ru": "Скачать TranslateGemma 4B ({0})? На использование распространяются условия Gemma (https://ai.google.dev/gemma/terms) и политика допустимого использования."},
+  {"Key": "HyMtLocal", "Source": "{0} translates on this computer.", "En": "{0} translates on this computer.", "Ru": "{0} переводит на этом компьютере."},
+  {"Key": "HyMtInstall", "Source": "Download offline translator", "En": "Download offline translator", "Ru": "Скачать офлайн-переводчик"},
+  {"Key": "HyMtRemove", "Source": "Remove offline translator", "En": "Remove offline translator", "Ru": "Удалить офлайн-переводчик"},
+  {"Key": "HyMtConfirm", "Source": "Download required Hy-MT3 files ({0})?", "En": "Download required Hy-MT3 files ({0})?", "Ru": "Скачать необходимые файлы Hy-MT3 ({0})?"},
+  {"Key": "HyMtRemoveConfirm", "Source": "Remove the local {0} model?", "En": "Remove the local {0} model?", "Ru": "Удалить локальную модель {0}?"},
+  {"Key": "HyMtReady", "Source": "{0} is ready.", "En": "{0} is ready.", "Ru": "{0} готов к переводу."},
+  {"Key": "HyMtRemoved", "Source": "{0} has been removed.", "En": "{0} has been removed.", "Ru": "{0} удалён."},
   {"Key": "PortableVcCheck", "Source": "Check Visual C++ again", "En": "Check Visual C++ again", "Ru": "Проверить Visual C++ снова"},
   {"Key": "PortableVcDownload", "Source": "Download Visual C++ installer", "En": "Download Visual C++ installer", "Ru": "Скачать установщик Visual C++"},
   {"Key": "PortableVcOpenFolder", "Source": "Open installer folder", "En": "Open installer folder", "Ru": "Открыть папку установщика"},
@@ -3359,14 +3373,14 @@
   {
     "Key": "TAutoTranslationHint",
     "Source": "With Auto enabled, the provider detects the language for each translation group. The language below is retained for manual translation and OCR inheritance. Auto currently supports GoogleWeb, BingWeb and YandexWeb.",
-    "En": "With Auto enabled, the provider detects the language for each translation group. The language below is retained for manual translation and OCR inheritance. Auto currently supports GoogleWeb, BingWeb and YandexWeb.",
-    "Ru": "При включённом Auto переводчик определяет язык каждой группы текста. Выбранный язык сохраняется для ручного перевода и наследования языком OCR. Auto поддерживает GoogleWeb, BingWeb и YandexWeb."
+    "En": "With Auto enabled, the provider detects the language for each translation group. The language below is retained for manual translation and OCR inheritance. Auto currently supports GoogleWeb, BingWeb and YandexWeb. TranslateGemma requires a language identified by OCR.",
+    "Ru": "При включённом Auto переводчик определяет язык каждой группы текста. Выбранный язык сохраняется для ручного перевода и наследования языком OCR. Auto поддерживает GoogleWeb, BingWeb и YandexWeb. Для TranslateGemma нужен язык, определённый OCR."
   },
   {
     "Key": "TAutoTranslationError",
-    "Source": "Automatic translation source language currently supports GoogleWeb, BingWeb and YandexWeb.",
-    "En": "Automatic translation source language currently supports GoogleWeb, BingWeb and YandexWeb.",
-    "Ru": "Автоопределение исходного языка перевода пока поддерживает GoogleWeb, BingWeb и YandexWeb."
+    "Source": "Automatic translation source language currently supports GoogleWeb, BingWeb, YandexWeb and TranslateGemma 4B.",
+    "En": "Automatic translation source language currently supports GoogleWeb, BingWeb, YandexWeb and TranslateGemma 4B.",
+    "Ru": "Автоопределение исходного языка перевода пока поддерживает GoogleWeb, BingWeb, YandexWeb и TranslateGemma 4B."
   },
   {
     "Key": "AutoOcrLanguages",

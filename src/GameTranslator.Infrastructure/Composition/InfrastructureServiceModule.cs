@@ -65,6 +65,17 @@ public sealed class InfrastructureServiceModule : IApplicationServiceModule
         {
             Timeout = System.Threading.Timeout.InfiniteTimeSpan,
         });
+        services.AddSingleton<OfflineComputeSettings>();
+        services.AddSingleton<OfflineModelSession>();
+        foreach (bool isGemma in new[] { false, true })
+        {
+            var key = isGemma ? "TranslateGemma 4B" : "Hy-MT3";
+            services.AddKeyedSingleton<OfflineModelTranslator>(key, (p, _) => new OfflineModelTranslator(
+                new OfflineModelComponent(p.GetRequiredService<HttpClient>()) { IsGemma = isGemma },
+                p.GetRequiredService<OfflineModelSession>()));
+            services.AddSingleton<ITranslatorProvider>(p => p.GetRequiredKeyedService<OfflineModelTranslator>(key));
+            services.AddSingleton<IOfflineTranslationComponent>(p => p.GetRequiredKeyedService<OfflineModelTranslator>(key));
+        }
         services.AddSingleton<ICredentialStorage, WindowsCredentialStorage>();
         services.AddSingleton<ITranslatorProvider, GoogleTranslatorProvider>();
         services.AddSingleton<ITranslatorProvider, AzureTranslatorProvider>();

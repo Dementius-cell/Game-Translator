@@ -207,7 +207,9 @@ Game Translator for Windows x64
 
 Extract the entire GameTranslator folder, then run GameTranslator.UI.exe.
 Open OCR components to check Microsoft Visual C++ x64, select a language and install the GPU runtime.
-Initial component downloads and translation require an internet connection.
+Initial component downloads and online translators require an internet connection.
+For offline translation on CPU or GPU, select Hy-MT3 or TranslateGemma 4B in the Translation tab and download the offline translator.
+Once the translator and the selected OCR components are ready, translation works offline.
 For emergency Windows OCR, select Windows OCR and horizontal text in the profile.
 "@ | Set-Content -LiteralPath (Join-Path $app 'START-HERE.txt') -Encoding UTF8
 
